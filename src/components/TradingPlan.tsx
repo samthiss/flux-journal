@@ -419,7 +419,10 @@ export default function TradingPlan({
    * succès. `null` quand il n'y a rien à dire (ordre déjà clos).
    */
   const botView = (o: PlanOrderRow): { texte: string; couleur: string; renvoi: boolean; retrait?: boolean } | null => {
-    if (o.botError) return { texte: `BOT : ${o.botError}`, couleur: LOSS, renvoi: true };
+    // Reprendre n'a de sens que si le bot peut encore voir l'ordre : il ne lit
+    // que les ordres posés et, pour un retrait, les annulés. Sur un ordre
+    // rempli ou clos, l'échec se lit mais ne se rejoue pas.
+    if (o.botError) return { texte: `BOT : ${o.botError}`, couleur: LOSS, renvoi: o.status === "pending" || o.status === "cancelled" };
     if (o.status === "cancelled" && o.botSentAt) return o.botCancelAt ? { texte: "BOT : retiré", couleur: DIM, renvoi: false } : { texte: "À RETIRER DANS VOLFIX", couleur: LOSS, renvoi: false, retrait: true };
     if (o.botSentAt) return { texte: `BOT : posé ${berClock(new Date(o.botSentAt).getTime())}`, couleur: GAIN, renvoi: false };
     if (o.status === "pending") return { texte: "BOT : en attente", couleur: ORANGE, renvoi: false };
