@@ -20,8 +20,10 @@ sur le téléphone.
 Rien d'autre à configurer. Les deux listes sont vides la plupart du temps,
 donc interroger toutes les vingt secondes ne coûte rien.
 
-Ce que le bot VolFix reçoit : une ligne dans ~/volfix-bot/signal.txt, « 6B LONG »
-pour poser ou « ANNULER 6B LONG » pour retirer, et rien d'autre. Il n'a donc ni l'entrée, ni le SL, ni les TP que le journal a
+Ce que le bot VolFix reçoit : une ligne dans ~/volfix-bot/signal.txt,
+« 6B LONG 1.3863 » pour poser ou « ANNULER 6B LONG » pour retirer. Le prix est
+celui de l'entrée du journal ; le bot le transforme en hauteur d'écran grâce à
+l'échelle calibrée par ~/volfix-bot/calibrer.py. Il n'a donc ni l'entrée, ni le SL, ni les TP que le journal a
 calculés — il charge son template et clique le prix à une position fixe de
 l'échelle.
 
@@ -39,8 +41,11 @@ import time
 import urllib.error
 import urllib.request
 
-# Le fichier que le bot VolFix surveille. Une ligne : « 6B LONG ».
+# Le fichier que le bot VolFix surveille. Une ligne : « 6B LONG 1.3863 ».
 FICHIER_SIGNAL = os.path.expanduser("~/volfix-bot/signal.txt")
+# Où le bot dépose la raison d'un refus : image introuvable, prix hors de
+# l'échelle calibrée, marché non calibré. Lu juste après la consommation.
+FICHIER_ERREUR = os.path.expanduser("~/volfix-bot/erreur.txt")
 
 JOURNAL = os.environ.get("JOURNAL_URL", "").rstrip("/")
 CLE = os.environ.get("BOT_API_KEY", "")
@@ -94,6 +99,23 @@ def appel(chemin: str, corps: dict | None = None) -> dict:
         raise JournalInjoignable(str(e)) from e
 
 
+def erreur_du_bot() -> str | None:
+    """La raison d'un refus, et le fichier remis à zéro.
+
+    Le bot vide toujours le fichier signal, même quand il refuse — sans quoi
+    la file resterait bloquée. C'est donc ici qu'on apprend que la
+    consommation n'a pas abouti.
+    """
+    try:
+        with open(FICHIER_ERREUR) as f:
+            m = f.read().strip()
+    except FileNotFoundError:
+        return None
+    if m:
+        open(FICHIER_ERREUR, "w").close()
+    return m or None
+
+
 def fichier_vide() -> bool:
     """Le bot a-t-il fini de traiter le signal précédent ?
 
@@ -119,18 +141,22 @@ def attendre_vide(limite: float) -> bool:
     return fichier_vide()
 
 
-def send_signal_to_bot(market: str, side: str) -> None:
+def send_signal_to_bot(market: str, side: str, prix: float | None = None) -> None:
     """Dépose le signal que le bot VolFix surveille.
 
-    Le bot lit une ligne — « 6B LONG » — et agit. Il n'a pas besoin des prix :
-    il charge son propre template de T/P et S/L, et clique le prix à une
-    position fixe de l'échelle. Le journal, lui, a calculé une entrée, un SL
-    et deux TP précis : les deux ne décrivent pas forcément le même trade.
+    Une ligne : « 6B LONG 1.3863 ». Le prix est celui de l'entrée calculée par
+    le journal, et le bot s'en sert pour trouver la hauteur de l'échelle où
+    poser l'ordre — à condition d'avoir été calibré sur ce marché. Sans prix,
+    il retombe sur son pixel fixe, et l'ordre part là où l'échelle se trouve.
+
+    Le SL et les TP restent ceux de son template VolFix : le signal ne les
+    porte pas.
     """
     os.makedirs(os.path.dirname(FICHIER_SIGNAL), exist_ok=True)
+    ligne = f"{market.upper()} {side.upper()}" + (f" {prix!r}" if prix is not None else "")
     with open(FICHIER_SIGNAL, "w") as f:
-        f.write(f"{market.upper()} {side.upper()}")
-    print(f"Signal envoyé: {market} {side}")
+        f.write(ligne)
+    print(f"Signal envoyé: {ligne}")
 
 
 def passer_ordre(o: dict) -> None:
@@ -150,9 +176,12 @@ def passer_ordre(o: dict) -> None:
     """
     if not attendre_vide(ATTENTE_AVANT):
         raise RuntimeError(f"Le signal précédent n'est pas consommé après {ATTENTE_AVANT:.0f} s — bot arrêté ou bloqué ?")
-    send_signal_to_bot(o["symbol"], "LONG" if o["side"] == "long" else "SHORT")
+    send_signal_to_bot(o["symbol"], "LONG" if o["side"] == "long" else "SHORT", o.get("entry"))
     if not attendre_vide(ATTENTE_APRES):
         raise RuntimeError(f"Le bot n'a pas lu le signal en {ATTENTE_APRES:.0f} s — vérifie qu'il tourne et que VolFix est ouvert")
+    refus = erreur_du_bot()
+    if refus:
+        raise RuntimeError(refus)
 
 
 def retirer_ordre(o: dict) -> None:
@@ -185,23 +214,38 @@ def accuser(ordre_id: str, fait: str, erreur: str | None = None) -> None:
     appel(f"/api/bot/orders/{ordre_id}", corps)
 
 
+# Les ordres qu'on vient de se faire refuser, et quand : inutile de les
+# représenter toutes les vingt secondes. Un prix hors de l'échelle le restera
+# tant que le trader n'aura pas recalibré.
+REFUSES: dict[str, float] = {}
+REPOS_APRES_REFUS = 600.0
+
+
 def un_tour() -> None:
     travail = appel("/api/bot/orders")
 
     for o in travail["aPoser"]:
+        if time.time() - REFUSES.get(o["id"], 0) < REPOS_APRES_REFUS:
+            continue
         try:
             passer_ordre(o)
         except Exception as e:  # noqa: BLE001 — tout échec doit remonter au journal
-            accuser(o["id"], "pose", f"{type(e).__name__}: {e}")
+            REFUSES[o["id"]] = time.time()
+            accuser(o["id"], "pose", str(e))
         else:
+            REFUSES.pop(o["id"], None)
             accuser(o["id"], "pose")
 
     for o in travail["aRetirer"]:
+        if time.time() - REFUSES.get(o["id"], 0) < REPOS_APRES_REFUS:
+            continue
         try:
             retirer_ordre(o)
         except Exception as e:  # noqa: BLE001
-            accuser(o["id"], "retrait", f"{type(e).__name__}: {e}")
+            REFUSES[o["id"]] = time.time()
+            accuser(o["id"], "retrait", str(e))
         else:
+            REFUSES.pop(o["id"], None)
             accuser(o["id"], "retrait")
 
 
