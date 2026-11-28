@@ -424,7 +424,10 @@ export default function TradingPlan({
     // rempli ou clos, l'échec se lit mais ne se rejoue pas.
     if (o.botError) return { texte: `BOT : ${o.botError}`, couleur: LOSS, renvoi: o.status === "pending" || o.status === "cancelled" };
     if (o.status === "cancelled" && o.botSentAt) return o.botCancelAt ? { texte: "BOT : retiré", couleur: DIM, renvoi: false } : { texte: "À RETIRER DANS VOLFIX", couleur: LOSS, renvoi: false, retrait: true };
-    if (o.botSentAt) return { texte: `BOT : posé ${berClock(new Date(o.botSentAt).getTime())}`, couleur: GAIN, renvoi: false };
+    // Reprendre reste offert même quand le bot a dit oui : son accusé prouve
+    // qu'il a lu le signal, pas qu'un ordre existe chez le courtier. Si VolFix
+    // ne le montre pas, c'est ici qu'on le renvoie.
+    if (o.botSentAt) return { texte: `BOT : posé ${berClock(new Date(o.botSentAt).getTime())}`, couleur: GAIN, renvoi: o.status === "pending" };
     if (o.status === "pending") return { texte: "BOT : en attente", couleur: ORANGE, renvoi: false };
     return null;
   };
