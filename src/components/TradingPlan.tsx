@@ -175,6 +175,7 @@ export default function TradingPlan({
   newsOk,
   orders,
   quotes,
+  fil,
   prefs,
   pushInfo,
 }: {
@@ -187,6 +188,8 @@ export default function TradingPlan({
   orders: PlanOrderRow[];
   /** Où est le marché par paire : prix différé, son âge en minutes, la ligne la plus proche. */
   quotes: Record<string, { price: number; age: number; niveau: number; ticks: number; perimee: boolean }>;
+  /** Le fil de la séance, le plus récent d'abord. */
+  fil: { at: string; symbol: string; kind: string; message: string; warn: string | null }[];
   prefs: Prefs;
   /** What the server holds: the devices signed up, and the last reminders sent. */
   pushInfo: { devices: number; recent: { key: string; at: string }[] };
@@ -495,6 +498,55 @@ export default function TradingPlan({
    * sur huit colonnes de 84 px : illisible dans un quart de largeur, et c'est
    * pour ça que la carte lui sert désormais aussi.
    */
+  /**
+   * Le fil de la séance : une étiquette et une couleur par genre d'événement.
+   *
+   * Les couleurs disent la nature, pas la gravité : vert ce que le marché
+   * fait, bleu ce qui part chez le courtier, orange ce qui demande un geste,
+   * rouge ce qui a échoué.
+   */
+  const GENRES: Record<string, [string, string]> = {
+    approche: ["APPROCHE", GAIN],
+    propose: ["ORDRE PRÊT", ORANGE],
+    confirme: ["CONFIRMÉ", BUY],
+    pose: ["POSÉ", BUY],
+    remplissage: ["REMPLI", GAIN],
+    clos: ["CLOS", "#E6E6E6"],
+    annule: ["ANNULÉ", "#8A8A8A"],
+    retrait: ["À RETIRER", LOSS],
+    bot: ["BOT", BUY],
+    echec: ["ÉCHEC", LOSS],
+    plan: ["PLAN", "#E6E6E6"],
+  };
+  const filVu = fil.map((e) => {
+    const [tag, couleur] = GENRES[e.kind] ?? ["—", "#8A8A8A"];
+    return { ...e, tag, couleur, heure: berClock(new Date(e.at).getTime()) };
+  });
+
+  const panneauFil = (
+    <>
+      {filVu.length === 0 ? (
+        <div style={{ color: DIM, padding: "12px 10px", lineHeight: 1.6 }}>
+          Rien encore aujourd&apos;hui. Le fil se remplit tout seul : approche d&apos;une ligne, ordre préparé, confirmation, remplissage, clôture.
+        </div>
+      ) : (
+        <div style={{ maxHeight: 260, overflowY: "auto" }}>
+          {filVu.map((e, i) => (
+            <article key={`${e.at}${i}`} style={{ padding: "8px 10px", borderBottom: "1px solid #1A1A1A", boxShadow: `inset 3px 0 0 ${e.couleur}` }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, flexWrap: "wrap" }}>
+                <span style={{ color: DIM }}>{e.heure}</span>
+                <span style={{ color: TXT, fontWeight: 700 }}>{e.symbol}</span>
+                <span style={{ fontSize: 10, fontWeight: 700, padding: "0 6px", background: e.couleur, color: "#000" }}>{e.tag}</span>
+              </div>
+              <div style={{ marginTop: 4, color: "#F0F0F0", lineHeight: 1.5 }}>{e.message}</div>
+              {e.warn && <div style={{ marginTop: 4, color: ORANGE, lineHeight: 1.5, fontSize: 11.5 }}>⚠ {e.warn}</div>}
+            </article>
+          ))}
+        </div>
+      )}
+    </>
+  );
+
   /** Les quatre colonnes du tableau, dans l'ordre où la journée les traverse. */
   const COLONNES: [string, string, PlanOrderRow[]][] = [
     ["À CONFIRMER", ORANGE, orders.filter((o) => o.status === "proposed" && o.day === day)],
@@ -800,13 +852,19 @@ export default function TradingPlan({
       </div>
 
       {/* ---- Summary ---- */}
-      <Panel title="◆ RÉSUMÉ DU JOUR" right="PRIX DIFFÉRÉ ~10 MIN" style={{ borderColor: "#4A3410" }}>
-        <div style={{ padding: "10px 12px", lineHeight: 1.65, fontSize: 13, color: "#F0F0F0" }}>
-          {summary}
-          <br />
-          <span style={{ color: ORANGE }}>À faire toi-même :</span> le prix différé dit où est le marché, pas le chemin qu&apos;il a pris. L&apos;appli ne voit donc ni les niveaux touchés cette nuit, ni l&apos;approche de 15 ticks depuis 17h, ni un niveau traversé. Vérifie-les sur ton graphique avant de poser tes ordres (checklist à droite).
-        </div>
-      </Panel>
+      {/* Le résumé et le fil côte à côte : l'un dit la journée, l'autre ce qui s'y est passé. */}
+      <div className="term-cols" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 8, alignItems: "start" }}>
+        <Panel title="◆ RÉSUMÉ DU JOUR" right="PRIX DIFFÉRÉ ~10 MIN" style={{ borderColor: "#4A3410" }}>
+          <div style={{ padding: "10px 12px", lineHeight: 1.65, fontSize: 13, color: "#F0F0F0" }}>
+            {summary}
+            <br />
+            <span style={{ color: ORANGE }}>À faire toi-même :</span> le prix différé dit où est le marché, pas le chemin qu&apos;il a pris. L&apos;appli ne voit donc ni les niveaux touchés cette nuit, ni l&apos;approche de 15 ticks depuis 17h, ni un niveau traversé. Vérifie-les sur ton graphique avant de poser tes ordres (checklist à droite).
+          </div>
+        </Panel>
+        <Panel title="FIL DE LA SÉANCE" right={filVu.length ? `${filVu.length} ÉVÉNEMENT${filVu.length > 1 ? "S" : ""}` : "RIEN ENCORE"} style={{ borderColor: "#4A3410" }}>
+          {panneauFil}
+        </Panel>
+      </div>
 
       {/* ---- Two columns: hours, plan and orders; news, checklist and notifications ---- */}
       <div className="term-cols" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.65fr) minmax(0, 1fr)", gap: 8, alignItems: "start" }}>
@@ -1471,6 +1529,12 @@ export default function TradingPlan({
             </div>
           )}
           {orders.map((o) => carteOrdre(o))}
+        </div>
+
+        {/* ---- FIL ---- */}
+        <div id="tp-fil" style={{ scrollMarginTop: 72, marginBottom: 14 }}>
+          <MobileHead title="FIL DE LA SÉANCE" right={filVu.length ? `${filVu.length} ÉVÉNEMENT${filVu.length > 1 ? "S" : ""}` : "RIEN ENCORE"} />
+          {panneauFil}
         </div>
 
         {/* ---- JOUR ---- */}

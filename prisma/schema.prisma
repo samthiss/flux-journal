@@ -903,6 +903,34 @@ model MarketQuote {
   error     String?
 }
 
+/**
+ * Une ligne du fil de la journée : ce que le journal a fait et quand.
+ *
+ * La page ne montrait qu'un état instantané — les ordres tels qu'ils sont
+ * maintenant. Elle ne disait pas qu'une proposition avait été créée à 9h12 et
+ * refusée à 9h14, ni qu'une fenêtre s'était fermée sur une news. Ces lignes
+ * sont écrites par ceux qui agissent : la pose automatique, les rappels, les
+ * actions de la page et les accusés du bot.
+ *
+ * Gardées une semaine, comme les notifications déjà envoyées : c'est un fil de
+ * séance, pas un historique.
+ */
+model PlanEvent {
+  id      String   @id @default(cuid())
+  at      DateTime @default(now())
+  /** Le jour de séance de Chicago, YYYY-MM-DD. */
+  day     String
+  /** La paire concernée, ou "PLAN" pour ce qui touche la journée entière. */
+  symbol  String
+  /** approche · propose · confirme · pose · remplissage · clos · annule · retrait · bot · echec · plan */
+  kind    String
+  message String
+  /** La mise en garde qui accompagne la ligne, s'il y en a une. */
+  warn    String?
+
+  @@index([day])
+}
+
 /** Which reminders are sent: one row, the owner's. */
 model PushPrefs {
   id   Int     @id @default(1)

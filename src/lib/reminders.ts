@@ -9,6 +9,7 @@ import { sessionDate } from "@/lib/databento/clock";
 import { fmtPrice } from "@/lib/databento/format";
 import { COTATION_PERIMEE_MIN, ageMin, cotations, ligneLaPlusProche, releverCotations } from "@/lib/quotes";
 import { nettoyerPropositions, posesAutomatiques } from "@/lib/autoOrders";
+import { noterEvenement, purgerVieuxEvenements } from "@/lib/planEvents";
 
 /** How long before a blocking release the phone is told: time to pull the orders. */
 export const NEWS_LEAD_MIN = 15;
@@ -137,6 +138,12 @@ export async function remindersTick(now = Date.now()) {
       const proche = ligneLaPlusProche(c.price, p.levels, p.tick);
       if (!proche || Math.abs(proche.ticks) > p.sl) continue;
       if (duJour.some((o) => o.symbol === c.symbol && Math.abs(o.level - proche.niveau) < p.tick / 2)) continue;
+      await noterEvenement({
+        day,
+        symbol: c.symbol,
+        kind: "approche",
+        message: `À ${Math.abs(proche.ticks)} ticks de ${fmtPrice(proche.niveau, c.symbol, p.tick)} · ${fmtPrice(c.price, c.symbol, p.tick)} il y a ${age} min.`,
+      });
       await pushOnce(`approche|${day}|${c.symbol}|${proche.niveau}`, {
         title: `${c.symbol} à ${Math.abs(proche.ticks)} ticks de ${fmtPrice(proche.niveau, c.symbol, p.tick)}`,
         body: `${fmtPrice(c.price, c.symbol, p.tick)} il y a ${age} min (prix différé). Pose ton ordre si la ligne tient.`,
@@ -162,6 +169,13 @@ export async function remindersTick(now = Date.now()) {
       const tour = Math.floor(depuis / (5 * 60000));
       if (tour < 1 || tour > 4) continue;
       const p = plans.find((x) => x.symbol === o.symbol);
+      await noterEvenement({
+        day: o.day,
+        symbol: o.symbol,
+        kind: "retrait",
+        message: `Toujours posé chez le courtier : à retirer à la main dans VolFix.`,
+        warn: o.cancelReason,
+      });
       await pushOnce(`retrait|${o.id}|${tour}`, {
         title: `Toujours posé : retire ${o.symbol} dans VolFix`,
         body: `${o.side === "Long" ? "Achat" : "Vente"} ${o.symbol} à ${p ? fmtPrice(o.entry, o.symbol, p.tick) : o.entry}. ${o.cancelReason ?? ""} Confirme dans Ordres du jour quand c'est retiré.`,
@@ -172,7 +186,10 @@ export async function remindersTick(now = Date.now()) {
   }
 
   // What was sent more than a week ago will not come round again.
-  if (new Date(now).getUTCMinutes() === 0) await prisma.pushSent.deleteMany({ where: { sentAt: { lt: new Date(now - 7 * 86400000) } } });
+  if (new Date(now).getUTCMinutes() === 0) {
+    await prisma.pushSent.deleteMany({ where: { sentAt: { lt: new Date(now - 7 * 86400000) } } });
+    await purgerVieuxEvenements(new Date(now - 7 * 86400000));
+  }
 
   if (!prefs.exit) return;
   const open = await prisma.planOrder.findMany({ where: { status: "filled" } });

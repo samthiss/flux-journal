@@ -9,8 +9,13 @@ import { YEARLY_LEVELS } from "@/lib/strategies";
 import { fmtPrice } from "@/lib/databento/format";
 import { pushAll } from "@/lib/push";
 import { pushPrefs } from "@/lib/planData";
+import { noterEvenement } from "@/lib/planEvents";
 
 const done = () => revalidatePath("/trading-plan");
+
+/** Ce qu'un ordre est, en une ligne, pour le fil du jour. */
+const dit = (o: { symbol: string; side: string; entry: number; level: number }, tick: number) =>
+  `${o.side === "Long" ? "achat" : "vente"} ${fmtPrice(o.level, o.symbol, tick)} · entrée ${fmtPrice(o.entry, o.symbol, tick)}`;
 
 /**
  * Prévenir que des ordres dorment chez le courtier.
@@ -51,7 +56,8 @@ export async function addPlanOrder(day: string, symbol: string, level: number, s
   const already = await prisma.planOrder.findFirst({ where: { day, symbol, level, side, status: { not: "cancelled" } } });
   if (already) return;
   const px = orderPrices(p, level)[side === "Long" ? "buy" : "sell"];
-  await prisma.planOrder.create({ data: { day, symbol, side, level, entry: px.entry, sl: px.sl, tp1: px.tp1, tp2: px.tp2 } });
+  const cree = await prisma.planOrder.create({ data: { day, symbol, side, level, entry: px.entry, sl: px.sl, tp1: px.tp1, tp2: px.tp2 } });
+  await noterEvenement({ day, symbol, kind: "pose", message: `Ordre posé à la main : ${dit(cree, p.tick)}.` });
   done();
 }
 
@@ -75,6 +81,15 @@ export async function fillPlanOrder(id: string, filledAt: string) {
     data: { status: "cancelled", cancelReason: raison },
   });
   await aRetirerAlaMain(posesParLeBot, `${o.symbol} a été rempli à ${hhmm} Berlin.`);
+  await noterEvenement({ day: o.day, symbol: o.symbol, kind: "remplissage", message: `Rempli à ${hhmm} Berlin. Sortie au plus tard 4 h après, et jamais après 16h Chicago.` });
+  if (posesParLeBot.length)
+    await noterEvenement({
+      day: o.day,
+      symbol: o.symbol,
+      kind: "retrait",
+      message: `${posesParLeBot.length} ordre${posesParLeBot.length > 1 ? "s" : ""} de la paire annulé${posesParLeBot.length > 1 ? "s" : ""} : un trade par jour et par paire.`,
+      warn: "Le bot ne sait pas annuler : retire-le à la main dans VolFix.",
+    });
   done();
 }
 
@@ -90,6 +105,7 @@ export async function removePlanOrder(id: string) {
   const o = await prisma.planOrder.findUnique({ where: { id } });
   if (o?.botSentAt && !o.botCancelAt) {
     await prisma.planOrder.update({ where: { id }, data: { status: "cancelled", cancelReason: "Retiré depuis le journal : à retirer dans VolFix." } });
+    await noterEvenement({ day: o.day, symbol: o.symbol, kind: "retrait", message: "Retiré du journal, mais le bot l'avait posé.", warn: "À retirer à la main dans VolFix." });
     await aRetirerAlaMain([o], "Tu l'as retiré du journal.");
     done();
     return;
@@ -128,13 +144,15 @@ export async function refusePlanOrder(id: string) {
   const o = await prisma.planOrder.findUniqueOrThrow({ where: { id } });
   if (o.status !== "proposed") throw new Error("Cet ordre n'est pas une proposition.");
   await prisma.planOrder.update({ where: { id }, data: { status: "cancelled", cancelReason: "Proposition refusée." } });
+  await noterEvenement({ day: o.day, symbol: o.symbol, kind: "annule", message: "Proposition refusée : pas d'ordre sur cette ligne aujourd'hui." });
   done();
 }
 
 /** Retiré dans VolFix, à la main : les relances s'arrêtent. */
 export async function markPlanOrderPulled(id: string) {
   await exigeProprietaire();
-  await prisma.planOrder.update({ where: { id }, data: { botCancelAt: new Date(), botError: null } });
+  const o = await prisma.planOrder.update({ where: { id }, data: { botCancelAt: new Date(), botError: null } });
+  await noterEvenement({ day: o.day, symbol: o.symbol, kind: "bot", message: "Retrait confirmé à la main dans VolFix : les relances s'arrêtent." });
   done();
 }
 
@@ -205,6 +223,7 @@ export async function closePlanOrder(id: string, outcome: Outcome, extra: number
     },
   });
   await prisma.planOrder.update({ where: { id }, data: { status: "closed", closedAt: now, outcome, pnl, tradeId: trade.id } });
+  await noterEvenement({ day: o.day, symbol: o.symbol, kind: "clos", message: `Clos en ${outcome} · ${pnl >= 0 ? "+" : ""}${pnl.toFixed(0)} $. Enregistré dans le journal.` });
   revalidatePath("/");
   revalidatePath("/trades");
   done();

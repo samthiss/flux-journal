@@ -30,6 +30,7 @@ import { pushAll } from "@/lib/push";
 import { ageMin, cotations, ligneLaPlusProche } from "@/lib/quotes";
 import { COTATION_MAX_MIN, MARGE_TICKS, RESTE_MIN, orderPrices, orderWindows, type Blocking, type PairPlan } from "@/lib/tradingPlan";
 import { fmtPrice } from "@/lib/databento/format";
+import { noterEvenement } from "@/lib/planEvents";
 
 /**
  * Un tour : l'ordre est créé quand le prix arrive sur une ligne.
@@ -80,6 +81,13 @@ export async function posesAutomatiques(now: number, plans: PairPlan[], blocking
     duJour.push(o);
 
     const quoi = `${side === "Long" ? "Achat" : "Vente"} ${fmtPrice(proche.niveau, c.symbol, p.tick)} · entrée ${fmtPrice(px.entry, c.symbol, p.tick)} · SL ${fmtPrice(px.sl, c.symbol, p.tick)}`;
+    await noterEvenement({
+      day,
+      symbol: c.symbol,
+      kind: statut === "pending" ? "pose" : "propose",
+      message: statut === "pending" ? `Ordre posé tout seul : ${quoi}.` : `Ordre préparé : ${quoi}. En attente de ta confirmation.`,
+      warn: `Prix à ${Math.abs(proche.ticks)} ticks de la ligne, relevé il y a ${ageMin(c, now)} min.`,
+    });
     await pushAll(
       statut === "pending"
         ? {
@@ -122,7 +130,9 @@ export async function nettoyerPropositions(now: number, plans: PairPlan[], block
     const loin = !p || !c || Math.abs((o.level - c.price) / p.tick) > 2 * MARGE_TICKS;
     const vieille = !c || ageMin(c, now) > COTATION_MAX_MIN;
     if (dedans && !loin && !vieille) continue;
+    const pourquoi = !dedans ? "la fenêtre s'est fermée" : loin ? "le prix s'est éloigné" : "la cotation n'est plus fraîche";
     await prisma.planOrder.delete({ where: { id: o.id } });
+    await noterEvenement({ day, symbol: o.symbol, kind: "annule", message: `Ordre préparé retiré : ${pourquoi}.` });
     retires.push(`${o.symbol} ${o.side} (${!dedans ? "hors fenêtre" : loin ? "prix parti" : "cotation périmée"})`);
   }
   return retires;

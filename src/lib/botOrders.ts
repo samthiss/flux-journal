@@ -17,6 +17,7 @@ import { pushAll } from "@/lib/push";
 import { pushPrefs } from "@/lib/planData";
 import { sessionDate } from "@/lib/databento/clock";
 import { dayKey } from "@/lib/tradingPlan";
+import { noterEvenement } from "@/lib/planEvents";
 
 /** La clé partagée, posée sur Railway. Sans elle la porte est fermée, pas ouverte. */
 const CLE = () => process.env.BOT_API_KEY ?? "";
@@ -122,12 +123,26 @@ export async function reponseDuBot(id: string, quoi: "pose" | "retrait", erreur?
 
   if (erreur) {
     await prisma.planOrder.update({ where: { id }, data: { botError: String(erreur).slice(0, 300) } });
+    await noterEvenement({
+      day: o.day,
+      symbol: o.symbol,
+      kind: "echec",
+      message: `Le bot n'a pas pu ${quoi === "pose" ? "poser" : "retirer"} l'ordre.`,
+      warn: String(erreur).slice(0, 300),
+    });
     return { status: 200 as const, corps: { ok: true, note: "Échec enregistré sur la ligne." } };
   }
 
   await prisma.planOrder.update({
     where: { id },
     data: quoi === "pose" ? { botSentAt: new Date(), botError: null } : { botCancelAt: new Date(), botError: null },
+  });
+
+  await noterEvenement({
+    day: o.day,
+    symbol: o.symbol,
+    kind: "bot",
+    message: quoi === "pose" ? `Le bot a posé l'ordre dans VolFix : entrée ${joli(o.entry)}.` : "Le bot a retiré l'ordre dans VolFix.",
   });
 
   const prefs = await pushPrefs();

@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { monJournal } from "@/lib/session";
 import { getEconomicEvents } from "@/lib/economicCalendar";
 import { COTATION_PERIMEE_MIN, ageMin, cotations, ligneLaPlusProche } from "@/lib/quotes";
+import { evenementsDuJour } from "@/lib/planEvents";
 import { newsCurrencies } from "@/lib/contracts";
 import { chicagoInstant, sessionDate } from "@/lib/databento/clock";
 import { loadPairPlans, pushPrefs } from "@/lib/planData";
@@ -48,6 +49,9 @@ export default async function TradingPlanPage() {
     quotes[q.symbol] = { price: q.price, age, niveau: proche.niveau, ticks: proche.ticks, perimee: age > COTATION_PERIMEE_MIN };
   }
 
+  // Le fil de la séance, le plus récent d'abord.
+  const fil = (await evenementsDuJour(day)).map((e) => ({ at: e.at.toISOString(), symbol: e.symbol, kind: e.kind, message: e.message, warn: e.warn }));
+
   const followed = new Set(pairs.flatMap((p) => newsCurrencies(p.symbol)));
   const from = chicagoInstant(session.y, session.m, session.d, 0);
   const to = chicagoInstant(session.y, session.m, session.d, 23, 59);
@@ -63,6 +67,7 @@ export default async function TradingPlanPage() {
       news={news}
       newsOk={calendar.ok}
       quotes={quotes}
+      fil={fil}
       prefs={{ exit: prefs.exit, news: prefs.news, pull: prefs.pull, bot: prefs.bot, approche: prefs.approche, autoPose: prefs.autoPose }}
       pushInfo={{ devices, recent: recent.map((r) => ({ key: r.key, at: r.sentAt.toISOString() })) }}
       orders={orders.map((o) => ({
