@@ -41,23 +41,42 @@ export const NOMS: Record<Couleur, string> = {
 };
 
 /**
- * La couleur à donner au prochain ordre, celles déjà prises étant connues.
+ * La couleur d'un NIVEAU du plan.
  *
- * Prend la liste plutôt que d'interroger la base : ce module est importé par
- * l'affichage, qui tourne dans le navigateur, et y tirer Prisma casserait le
- * bundle. À l'appelant de n'y mettre que les ordres ENCORE VIVANTS de la même
- * paire et du même jour — une ligne annulée a été effacée de la chart, sa
- * couleur est libre. Deux paires peuvent partager une couleur sans risque : le
- * bot sélectionne le marché avant de lire la chart, il n'en voit qu'une.
+ * Elle appartient au niveau, pas à l'ordre. C'est la seule façon qui tienne :
+ * le trait doit être tracé AVANT que l'ordre parte, et un ordre posé tout seul
+ * part dans les vingt secondes. Une couleur attachée à l'ordre ne serait
+ * connue qu'une fois l'ordre déjà chez le courtier — trop tard pour dessiner.
  *
- * Null quand les trois sont prises : il y a alors plus de niveaux simultanés
- * que de couleurs, et c'est au trader de le savoir plutôt qu'au journal de
- * réattribuer une couleur déjà tracée.
+ * Les niveaux d'une paire prennent les trois couleurs à tour de rôle, dans
+ * l'ordre des prix. Deux niveaux voisins ont donc toujours des couleurs
+ * différentes ; deux niveaux de même couleur sont séparés par deux autres, et
+ * se retrouvent rarement tous les deux à l'écran. Si ça arrive, le bot voit
+ * deux traits, refuse de choisir et pose à distance fixe — le niveau exact est
+ * perdu, mais rien de faux n'est fait.
+ *
+ * Fonction pure, et elle doit le rester : ce module est importé par
+ * l'affichage, qui tourne dans le navigateur.
  */
-export function couleurLibre(prises: (string | null)[]): Couleur | null {
-  const occupees = new Set(prises.filter(Boolean));
-  return COULEURS.find((c) => !occupees.has(c)) ?? null;
+export function couleurDuNiveau(niveaux: number[], niveau: number, choisies?: Choisies): Couleur {
+  const main = choisies?.[cle(niveau)];
+  if (main && (COULEURS as readonly string[]).includes(main)) return main as Couleur;
+  const tries = [...niveaux].sort((a, b) => a - b);
+  const i = tries.findIndex((l) => l === niveau);
+  return COULEURS[(i < 0 ? 0 : i) % COULEURS.length];
 }
 
-/** Les statuts dont le trait est encore dessiné sur la chart. */
-export const VIVANTS = ["pending", "proposed"];
+/**
+ * Les couleurs choisies à la main, par niveau, pour UNE paire.
+ *
+ * La clé est le niveau écrit en toutes lettres plutôt que le nombre : les prix
+ * sont des flottants, et `0.1 + 0.2` n'est pas `0.3`. Passer par la même
+ * fonction des deux côtés évite qu'un niveau ne se retrouve jamais.
+ */
+export type Choisies = Record<string, string>;
+export const cle = (niveau: number) => niveau.toFixed(6);
+
+/** La couleur suivante dans le tour, pour le clic qui fait tourner. */
+export function couleurSuivante(actuelle: Couleur): Couleur {
+  return COULEURS[(COULEURS.indexOf(actuelle) + 1) % COULEURS.length];
+}

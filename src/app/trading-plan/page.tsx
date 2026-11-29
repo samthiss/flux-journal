@@ -5,7 +5,7 @@ import { COTATION_PERIMEE_MIN, ageMin, cotations, ligneLaPlusProche } from "@/li
 import { evenementsDuJour } from "@/lib/planEvents";
 import { newsCurrencies } from "@/lib/contracts";
 import { chicagoInstant, sessionDate } from "@/lib/databento/clock";
-import { loadPairPlans, pushPrefs } from "@/lib/planData";
+import { couleursDesNiveaux, loadPairPlans, pushPrefs } from "@/lib/planData";
 import { dayKey, isNightBerlin } from "@/lib/tradingPlan";
 import TradingPlan, { type DayNews } from "@/components/TradingPlan";
 
@@ -24,7 +24,7 @@ export default async function TradingPlanPage() {
   const session = sessionDate(now);
   const day = dayKey(session);
   const [devices, recent] = await Promise.all([prisma.pushDevice.count(), prisma.pushSent.findMany({ orderBy: { sentAt: "desc" }, take: 5 })]);
-  const [pairs, calendar, prefs, orders] = await Promise.all([
+  const [pairs, calendar, prefs, orders, couleurs] = await Promise.all([
     loadPairPlans(ownerId),
     getEconomicEvents(),
     pushPrefs(),
@@ -33,6 +33,7 @@ export default async function TradingPlanPage() {
       where: { OR: [{ day }, { status: "filled" }] },
       orderBy: { createdAt: "asc" },
     }),
+    couleursDesNiveaux(),
   ]);
   /**
    * Où est le marché, pour chaque paire : le prix différé, son âge, et la
@@ -68,6 +69,7 @@ export default async function TradingPlanPage() {
       newsOk={calendar.ok}
       quotes={quotes}
       fil={fil}
+      couleurs={couleurs}
       prefs={{ exit: prefs.exit, news: prefs.news, pull: prefs.pull, bot: prefs.bot, approche: prefs.approche, autoPose: prefs.autoPose }}
       pushInfo={{ devices, recent: recent.map((r) => ({ key: r.key, at: r.sentAt.toISOString() })) }}
       orders={orders.map((o) => ({

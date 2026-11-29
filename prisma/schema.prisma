@@ -365,6 +365,27 @@ model TagOption {
   @@id([kind, value])
 }
 
+/**
+ * La couleur choisie à la main pour le trait d'un niveau.
+ *
+ * Par défaut les niveaux d'une paire prennent les trois couleurs à tour de
+ * rôle, dans l'ordre des prix — deux voisins diffèrent toujours. Mais les
+ * traits existent déjà sur la chart du trader : il doit pouvoir dire « celui-là
+ * est brun chez moi » plutôt que de tout redessiner pour suivre le journal.
+ *
+ * Une ligne ici veut dire « ce niveau-là, c'est cette couleur », et elle prime
+ * sur le tour de rôle. Pas de ligne : le tour de rôle s'applique.
+ */
+model PlanLevelColor {
+  symbol String
+  /** Le niveau, tel que le plan de la paire le porte. */
+  level  Float
+  /** MAGENTA, JAUNE ou BRUN — les noms que le bot reconnaît dans le signal. */
+  color  String
+
+  @@id([symbol, level])
+}
+
 model HiddenTagOption {
   kind  String
   value String

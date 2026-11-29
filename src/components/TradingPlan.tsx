@@ -28,8 +28,8 @@ import {
   MARGE_TICKS,
   RESTE_MIN,
 } from "@/lib/tradingPlan";
-import { TEINTES, NOMS, type Couleur } from "@/lib/lineColors";
-import { confirmPlanOrder, refusePlanOrder, addPlanOrder, closePlanOrder, fillPlanOrder, markPlanOrderPulled, removePlanOrder, resendPlanOrder, setPushPrefs, unfillPlanOrder } from "@/lib/actions/planOrders";
+import { TEINTES, NOMS, couleurDuNiveau, couleurSuivante, type Choisies, type Couleur } from "@/lib/lineColors";
+import { setLevelColor, confirmPlanOrder, refusePlanOrder, addPlanOrder, closePlanOrder, fillPlanOrder, markPlanOrderPulled, removePlanOrder, resendPlanOrder, setPushPrefs, unfillPlanOrder } from "@/lib/actions/planOrders";
 import { addPushDevice, pushPublicKey, removePushDevice, sendTestPush } from "@/lib/actions/reminders";
 
 const ORANGE = accentColor;
@@ -179,6 +179,7 @@ export default function TradingPlan({
   orders,
   quotes,
   fil,
+  couleurs,
   prefs,
   pushInfo,
 }: {
@@ -193,6 +194,14 @@ export default function TradingPlan({
   quotes: Record<string, { price: number; age: number; niveau: number; ticks: number; perimee: boolean }>;
   /** Le fil de la séance, le plus récent d'abord. */
   fil: { at: string; symbol: string; kind: string; message: string; warn: string | null }[];
+  /**
+   * Les couleurs de trait choisies à la main, par paire puis par niveau.
+   *
+   * Vide pour un niveau laissé au tour de rôle. Le trait vit sur la chart de
+   * VolFix bien avant l'ordre : le trader doit pouvoir dire de quelle couleur
+   * est le sien plutôt que de redessiner ses niveaux.
+   */
+  couleurs: Record<string, Choisies>;
   prefs: Prefs;
   /** What the server holds: the devices signed up, and the last reminders sent. */
   pushInfo: { devices: number; recent: { key: string; at: string }[] };
@@ -598,16 +607,19 @@ export default function TradingPlan({
                   plutôt que de le laisser découvrir.
                 */}
                 {(st === "proposed" || st === "pending") &&
-                  (o.lineColor ? (
-                    <div style={{ fontSize: 11.5, marginTop: 6, display: "flex", alignItems: "center", gap: 6, color: DIM }}>
-                      <span style={{ width: 22, height: 3, background: TEINTES[o.lineColor as Couleur] ?? DIM, display: "inline-block" }} />
-                      trace le trait {NOMS[o.lineColor as Couleur] ?? o.lineColor.toLowerCase()} à {px(o.level, o.symbol)}
-                    </div>
-                  ) : (
-                    <div style={{ fontSize: 11.5, marginTop: 6, color: ORANGE }}>
-                      Pas de couleur libre : le bot posera loin du niveau, à ajuster à la main.
-                    </div>
-                  ))}
+                  (() => {
+                    // La couleur écrite sur la ligne prime ; à défaut on la
+                    // redéduit du niveau, pour que les ordres créés avant que
+                    // ce champ existe s'affichent aussi.
+                    const c = (o.lineColor as Couleur | null) ?? (p ? couleurDuNiveau(p.levels, o.level, couleurs[o.symbol]) : null);
+                    if (!c || !TEINTES[c]) return null;
+                    return (
+                      <div style={{ fontSize: 11.5, marginTop: 6, display: "flex", alignItems: "center", gap: 6, color: DIM }}>
+                        <span style={{ width: 22, height: 3, background: TEINTES[c], display: "inline-block" }} />
+                        trait {NOMS[c]} à {px(o.level, o.symbol)}
+                      </div>
+                    );
+                  })()}
 
                 {v.info && <div style={{ fontSize: 11.5, marginTop: 6, color: v.infoColor }}>{v.info}</div>}
                 {(() => {
@@ -1123,7 +1135,30 @@ export default function TradingPlan({
                               );
                             };
                             return (
-                              <div key={L} style={{ display: "grid", gridTemplateColumns: "84px minmax(0, 1fr) 12px minmax(0, 1fr)", gap: 8, alignItems: "center", padding: "2px 0" }}>
+                              <div key={L} style={{ display: "grid", gridTemplateColumns: "10px 84px minmax(0, 1fr) 12px minmax(0, 1fr)", gap: 8, alignItems: "center", padding: "2px 0" }}>
+                                {/*
+                                  La couleur du trait à tracer sur la chart pour
+                                  ce niveau. Ici et pas sur l'ordre : un ordre
+                                  posé tout seul part dans les vingt secondes,
+                                  et un trait qu'on découvrirait à ce moment-là
+                                  serait tracé trop tard. Le trait vit sur la
+                                  chart, le niveau aussi.
+                                */}
+                                {(() => {
+                                  const c = couleurDuNiveau(p.levels, L, couleurs[p.symbol]);
+                                  return (
+                                    <button
+                                      type="button"
+                                      disabled={pending}
+                                      onClick={() => act(() => setLevelColor(p.symbol, L, couleurSuivante(c)))}
+                                      title={`Trait ${NOMS[c]} — clique pour passer en ${NOMS[couleurSuivante(c)]}`}
+                                      aria-label={`Couleur du niveau ${px(L, p.symbol)} : ${NOMS[c]}. Cliquer pour ${NOMS[couleurSuivante(c)]}.`}
+                                      style={{ height: 10, padding: 0, border: "none", background: "transparent", cursor: pending ? "default" : "pointer", display: "flex", alignItems: "center" }}
+                                    >
+                                      <span style={{ width: "100%", height: 3, background: TEINTES[c] }} />
+                                    </button>
+                                  );
+                                })()}
                                 <span style={{ color: TXT, fontWeight: 700 }}>{px(L, p.symbol)}</span>
                                 {zone("Long")}
                                 <span />
@@ -1134,7 +1169,9 @@ export default function TradingPlan({
                           <div style={{ color: DIM, fontSize: 11, marginTop: 6 }}>
                             Achat si le prix descend sur le niveau, vente s&apos;il monte dessus · entrée{" "}
                             {p.offset >= 0 ? `${p.offset} tick avant le` : `${-p.offset} ticks au-delà du`} niveau · 2 lots, TP1 sur 1 lot, runner en trailing.{" "}
-                            <span style={{ color: ORANGE }}>Clique une zone achat ou vente pour créer l&apos;ordre.</span>
+                            <span style={{ color: ORANGE }}>Clique une zone achat ou vente pour créer l&apos;ordre.</span>{" "}
+                            Le trait à gauche dit de quelle couleur tracer le niveau dans VolFix : le bot pose l&apos;ordre dessus, au pixel près.{" "}
+                            Clique-le pour changer de couleur si la tienne est déjà d&apos;une autre.
                           </div>
                         </div>
                       )}

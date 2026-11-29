@@ -3,16 +3,40 @@
 import { prisma } from "@/lib/prisma";
 import { exigeProprietaire, monJournal } from "@/lib/session";
 import { revalidatePath } from "next/cache";
-import { loadPairPlans } from "@/lib/planData";
+import { loadPairPlans, couleursDesNiveaux } from "@/lib/planData";
 import { orderPrices, pnlOf, type Outcome } from "@/lib/tradingPlan";
 import { YEARLY_LEVELS } from "@/lib/strategies";
 import { fmtPrice } from "@/lib/databento/format";
 import { pushAll } from "@/lib/push";
 import { pushPrefs } from "@/lib/planData";
 import { noterEvenement } from "@/lib/planEvents";
-import { couleurLibre, VIVANTS } from "@/lib/lineColors";
+import { COULEURS, couleurDuNiveau } from "@/lib/lineColors";
 
 const done = () => revalidatePath("/trading-plan");
+
+/**
+ * Change la couleur du trait d'un niveau.
+ *
+ * Le trait existe déjà sur la chart du trader : il doit pouvoir dire « celui-là
+ * est brun chez moi » au lieu de redessiner ses niveaux pour suivre le tour de
+ * rôle du journal.
+ *
+ * Ne touche pas aux ordres déjà posés : leur couleur a été écrite à leur
+ * création, et le bot la suit. Changer la leur ferait chercher un trait que le
+ * trader n'a pas encore déplacé.
+ */
+export async function setLevelColor(symbol: string, level: number, color: string) {
+  await exigeProprietaire();
+  if (!(COULEURS as readonly string[]).includes(color)) throw new Error("Couleur inconnue.");
+  const p = (await loadPairPlans(await monJournal())).find((x) => x.symbol === symbol);
+  if (!p || !p.levels.some((l) => Math.abs(l - level) < p.tick / 2)) throw new Error("Niveau inconnu.");
+  await prisma.planLevelColor.upsert({
+    where: { symbol_level: { symbol, level } },
+    create: { symbol, level, color },
+    update: { color },
+  });
+  done();
+}
 
 /** Ce qu'un ordre est, en une ligne, pour le fil du jour. */
 const dit = (o: { symbol: string; side: string; entry: number; level: number }, tick: number) =>
@@ -57,9 +81,7 @@ export async function addPlanOrder(day: string, symbol: string, level: number, s
   const already = await prisma.planOrder.findFirst({ where: { day, symbol, level, side, status: { not: "cancelled" } } });
   if (already) return;
   const px = orderPrices(p, level)[side === "Long" ? "buy" : "sell"];
-  const lineColor = couleurLibre(
-    (await prisma.planOrder.findMany({ where: { day, symbol, status: { in: VIVANTS } }, select: { lineColor: true } })).map((o) => o.lineColor),
-  );
+  const lineColor = couleurDuNiveau(p.levels, level, (await couleursDesNiveaux())[symbol]);
   const cree = await prisma.planOrder.create({ data: { day, symbol, side, level, entry: px.entry, sl: px.sl, tp1: px.tp1, tp2: px.tp2, lineColor } });
   await noterEvenement({ day, symbol, kind: "pose", message: `Ordre posé à la main : ${dit(cree, p.tick)}.` });
   done();

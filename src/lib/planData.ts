@@ -3,6 +3,7 @@ import type { SymbolResult } from "@/lib/databento/engine";
 import { CONTRACTS } from "@/lib/contracts";
 import { HOURS_WHY } from "@/lib/pairHoursWhy";
 import type { PairPlan } from "@/lib/tradingPlan";
+import { cle, type Choisies } from "@/lib/lineColors";
 
 /**
  * Each pair the plan trades, from its backtest: the setting chosen for it,
@@ -42,6 +43,20 @@ export async function loadPairPlans(ownerId: string): Promise<PairPlan[]> {
 /** Which reminders are on. */
 export async function pushPrefs() {
   return (await prisma.pushPrefs.findUnique({ where: { id: 1 } })) ?? { id: 1, exit: true, news: true, pull: true, bot: true, approche: true, autoPose: false };
+}
+
+/**
+ * Les couleurs de trait choisies à la main, par paire puis par niveau.
+ *
+ * Une seule requête pour toutes les paires : la table est minuscule — au plus
+ * une ligne par niveau du plan — et l'affichage en a besoin pour chacune.
+ * Les niveaux sans ligne n'y sont pas, et le tour de rôle s'applique.
+ */
+export async function couleursDesNiveaux(): Promise<Record<string, Choisies>> {
+  const lignes = await prisma.planLevelColor.findMany();
+  const par: Record<string, Choisies> = {};
+  for (const l of lignes) (par[l.symbol] ??= {})[cle(l.level)] = l.color;
+  return par;
 }
 
 /** The levels switched off, from their JSON column. */
