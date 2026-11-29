@@ -126,7 +126,7 @@ export type Settings = {
    * et traverse les news. Laissé à false par défaut pour que les chiffres
    * publiés ne bougent pas.
    */
-  flatBeforeNews?: boolean;
+  flatBeforeNews?: boolean | "big";
   /**
    * This symbol's share of the prop firm's drawdown, in money at `lots`: under
    * "pnl", a configuration that reaches it is out. Null for none.
@@ -177,6 +177,9 @@ export function isMajorRelease(e: NewsEvent, symbol: string): boolean {
   if (e.currency === "USD") return /^(Core )?Inflation Rate (MoM|YoY)$|Non Farm Payrolls|^(Fed )?Interest Rate( Decision)?$|FOMC/i.test(t);
   if (e.currency === "GBP") return symbol === "6B" && /^(BoE )?Interest Rate( Decision)?$/i.test(t);
   if (e.currency === "EUR") return symbol === "6E" && /ECB Interest Rate|Deposit Facility Rate/i.test(t);
+  // Les rapports de l'USDA sont aux grains ce que le CPI est au dollar : le
+  // 10.11.2026, ZS passe de 1188 à 1224,5 en une minute sur un WASDE.
+  if (e.currency === "USDA") return true;
   return false;
 }
 
@@ -943,8 +946,16 @@ export async function analyse(
    * Les débuts de blackout, croissants : les instants où une position doit
    * être plate sous la règle de l'app.
    */
+  //
+  // "big" ne retient que les publications qui font vraiment les pics — taux,
+  // CPI, emploi, et les rapports de l'USDA pour les grains. Sortir devant
+  // toutes les 3 étoiles a été mesuré et coûte un dixième du carnet ; la
+  // question qui reste est de savoir si la poignée de grosses, elle, paie.
+  // Le blackout des ordres, lui, ne change pas : il reste sur toutes.
+  const sortiesSur =
+    settings.flatBeforeNews === "big" ? (news?.events ?? []).filter((e) => isMajorRelease(e, symbol)).map((e) => e.at) : major;
   const sortiesNews =
-    settings.flatBeforeNews && rules.blackout ? [...major].map((at) => at - rules.blackout!.before * 60000).sort((a, c) => a - c) : null;
+    settings.flatBeforeNews && rules.blackout ? [...sortiesSur].map((at) => at - rules.blackout!.before * 60000).sort((a, c) => a - c) : null;
   /** Une sortie provoquée par une news : au temps, et juste avant un blackout. */
   const sortieNews = (t: Trade) => t.out === "TO" && !!sortiesNews?.some((s) => Math.abs(t.end - (s - 60000)) < 60000);
 

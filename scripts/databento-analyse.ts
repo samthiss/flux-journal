@@ -261,7 +261,8 @@ function bars(symbol: string, source: string): Dataset {
       // le 29.11.2026. Le plan, lui, traverse les news : c'est l'écart à
       // mesurer, et il est éteint par défaut pour que les chiffres publiés
       // restent ceux du plan.
-      flatBeforeNews: process.env.FLAT_NEWS === "1",
+      // FLAT_NEWS=big ne le fait que devant les grosses publications.
+      flatBeforeNews: process.env.FLAT_NEWS === "big" ? "big" : process.env.FLAT_NEWS === "1",
       // Two lots, always. No ceiling on the pair alone: the book's drawdown
       // is what the account lives on, and it is checked once every pair is in.
       ddLimit: PAIR_DD_CAP,
