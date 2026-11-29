@@ -186,7 +186,13 @@ export async function resendPlanOrder(id: string) {
 /** Back to posed, if REMPLI was pressed by mistake. */
 export async function unfillPlanOrder(id: string) {
   await exigeProprietaire();
-  await prisma.planOrder.update({ where: { id }, data: { status: "pending", filledAt: null } });
+  // La demande de sortie part aussi : elle était calculée depuis une heure de
+  // remplissage qui n'a pas eu lieu. Sans ça, un ordre rempli de nouveau plus
+  // tard serait soldé dans la minute, l'heure de sortie étant déjà passée.
+  await prisma.planOrder.update({
+    where: { id },
+    data: { status: "pending", filledAt: null, exitAskedAt: null, exitReason: null, botExitAt: null },
+  });
   done();
 }
 
