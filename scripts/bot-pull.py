@@ -21,11 +21,12 @@ Rien d'autre à configurer. Les deux listes sont vides la plupart du temps,
 donc interroger toutes les vingt secondes ne coûte rien.
 
 Ce que le bot VolFix reçoit : une ligne dans ~/volfix-bot/signal.txt,
-« 6B LONG 1.3863 » pour poser ou « ANNULER 6B LONG » pour retirer. Le prix est
-celui de l'entrée du journal ; le bot le transforme en hauteur d'écran grâce à
-l'échelle calibrée par ~/volfix-bot/calibrer.py. Il n'a donc ni l'entrée, ni le SL, ni les TP que le journal a
-calculés — il charge son template et clique le prix à une position fixe de
-l'échelle.
+« 6B LONG 1.3863 » pour poser ou « ANNULER 6B LONG » pour retirer. Le prix
+n'est qu'un rappel : le bot ne le traduit plus en hauteur d'écran. Il pose
+l'ordre à une distance fixe du centre du graphique — au-dessus pour un short,
+en dessous pour un long — et c'est le trader qui le glisse ensuite au niveau
+exact dans VolFix. Le SL et les TP viennent du template de la paire, pas du
+journal.
 
 Le journal n'est prévenu qu'une fois le fichier vidé par bot.py, ce qu'il fait
 après avoir cliqué : c'est la seule preuve qu'il a lu le signal. Ça ne prouve
