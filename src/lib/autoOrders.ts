@@ -57,15 +57,25 @@ export async function posesAutomatiques(now: number, plans: PairPlan[], blocking
     const w = orderWindows(p, day, blocking).find(([a, b]) => now >= a && now < b);
     if (!w || w[1] - now < RESTE_MIN * 60000) continue;
 
+    /**
+     * Une position quittée à cause d'une news ne compte pas comme un trade
+     * fait : la ligne n'a pas rendu son verdict, elle a été interrompue. Elle
+     * redevient donc disponible dès que la fenêtre rouvre, après la
+     * publication. Une sortie pour durée maximale, elle, clôt la ligne pour la
+     * journée — le plan ne la retravaille pas.
+     */
+    const interrompu = (o: { exitReason: string | null; botExitAt: Date | null }) => o.exitReason === "news" && o.botExitAt !== null;
+
     // La paire est finie si elle a tradé, et occupée si elle a déjà un ordre.
     const siens = duJour.filter((o) => o.symbol === c.symbol);
-    if (siens.some((o) => o.status === "filled" || o.status === "closed")) continue;
+    if (siens.some((o) => (o.status === "filled" || o.status === "closed") && !interrompu(o))) continue;
     if (siens.some((o) => o.status === "pending" || o.status === "proposed")) continue;
 
     const proche = ligneLaPlusProche(c.price, p.levels, p.tick);
     if (!proche || Math.abs(proche.ticks) > MARGE_TICKS) continue;
-    // Une ligne déjà travaillée aujourd'hui, même annulée, ne se repose pas.
-    if (siens.some((o) => Math.abs(o.level - proche.niveau) < p.tick / 2)) continue;
+    // Une ligne déjà travaillée aujourd'hui, même annulée, ne se repose pas —
+    // sauf si c'est la news qui l'a interrompue.
+    if (siens.some((o) => Math.abs(o.level - proche.niveau) < p.tick / 2 && !interrompu(o))) continue;
 
     /**
      * Le sens vient du côté d'où le prix arrive, comme le backtest le compte :

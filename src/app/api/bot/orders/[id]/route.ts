@@ -5,6 +5,7 @@ import { refus, reponseDuBot } from "@/lib/botOrders";
  *
  *   POST /api/bot/orders/<id>   { "fait": "pose" }
  *   POST /api/bot/orders/<id>   { "fait": "retrait" }
+ *   POST /api/bot/orders/<id>   { "fait": "sortie" }
  *   POST /api/bot/orders/<id>   { "fait": "pose", "erreur": "marge insuffisante" }
  *
  * C'est cet appel qui marque la ligne dans Ordres du jour et déclenche la
@@ -23,7 +24,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     return Response.json({ error: "Corps illisible." }, { status: 400 });
   }
   const fait = corps.fait;
-  if (fait !== "pose" && fait !== "retrait") return Response.json({ error: 'fait doit être "pose" ou "retrait".' }, { status: 400 });
+  if (fait !== "pose" && fait !== "retrait" && fait !== "sortie")
+    return Response.json({ error: 'fait doit être "pose", "retrait" ou "sortie".' }, { status: 400 });
   const erreur = typeof corps.erreur === "string" && corps.erreur.trim() ? corps.erreur.trim() : undefined;
 
   const r = await reponseDuBot(id, fait, erreur);

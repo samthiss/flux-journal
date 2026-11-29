@@ -207,6 +207,26 @@ def retirer_ordre(o: dict) -> None:
         raise RuntimeError(f"Le bot n'a pas annulé en {ATTENTE_APRES:.0f} s — retire l'ordre à la main dans VolFix")
 
 
+def sortir_position(o: dict) -> None:
+    """La sortie d'une position ouverte, au marché.
+
+    Rien à voir avec un retrait : on retire un ordre qui n'a pas été rempli,
+    on sort d'une position qui l'est. Le signal porte donc un verbe à lui,
+    pour que le bot ne puisse pas confondre les deux.
+    """
+    if not attendre_vide(ATTENTE_AVANT):
+        raise RuntimeError(f"Le signal précédent n'est pas consommé après {ATTENTE_AVANT:.0f} s — bot arrêté ou bloqué ?")
+    os.makedirs(os.path.dirname(FICHIER_SIGNAL), exist_ok=True)
+    with open(FICHIER_SIGNAL, "w") as f:
+        f.write(f"SORTIR {o['symbol'].upper()}")
+    print(f"Sortie envoyée: {o['symbol']} · {o['raison']}")
+    if not attendre_vide(ATTENTE_APRES):
+        raise RuntimeError(f"Le bot n'a pas soldé en {ATTENTE_APRES:.0f} s — sors de la position à la main dans VolFix")
+    refus = erreur_du_bot()
+    if refus:
+        raise RuntimeError(refus)
+
+
 def accuser(ordre_id: str, fait: str, erreur: str | None = None) -> None:
     """Dit au journal ce qui s'est passé. Un échec est écrit sur la ligne."""
     corps: dict = {"fait": fait}
@@ -253,6 +273,21 @@ def un_tour() -> None:
         else:
             REFUSES.pop(o["id"], None)
             accuser(o["id"], "retrait")
+
+    # Les sorties en dernier : une position ouverte vaut toujours mieux d'être
+    # soldée tard que pas du tout, mais une pose ou un retrait manqué coûte sa
+    # fenêtre, qui ne revient pas.
+    for o in travail.get("aSortir", []):
+        if time.time() - REFUSES.get(o["id"], 0) < REPOS_APRES_REFUS:
+            continue
+        try:
+            sortir_position(o)
+        except Exception as e:  # noqa: BLE001
+            REFUSES[o["id"]] = time.time()
+            accuser(o["id"], "sortie", str(e))
+        else:
+            REFUSES.pop(o["id"], None)
+            accuser(o["id"], "sortie")
 
 
 def main() -> None:

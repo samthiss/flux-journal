@@ -9,6 +9,7 @@ import { sessionDate } from "@/lib/databento/clock";
 import { fmtPrice } from "@/lib/databento/format";
 import { COTATION_PERIMEE_MIN, ageMin, cotations, ligneLaPlusProche, releverCotations } from "@/lib/quotes";
 import { nettoyerPropositions, posesAutomatiques } from "@/lib/autoOrders";
+import { demanderLesSorties } from "@/lib/botOrders";
 import { noterEvenement, purgerVieuxEvenements } from "@/lib/planEvents";
 
 /** How long before a blocking release the phone is told: time to pull the orders. */
@@ -124,6 +125,11 @@ export async function remindersTick(now = Date.now()) {
     if (prepares.length) console.log(prefs.autoPose ? "pose automatique :" : "ordres préparés :", prepares.join(" · "));
     const retires = await nettoyerPropositions(now, plans, blocking, day);
     if (retires.length) console.log("propositions retirées :", retires.join(" · "));
+
+    // Les sorties que le plan impose : quatre heures, 16h Chicago, ou une news
+    // imminente sur la paire. Le bot les prend à son interrogation suivante.
+    const sorties = await demanderLesSorties(now, blocking);
+    if (sorties.length) console.log("sorties demandées :", sorties.join(" · "));
 
     const [q, duJour] = await Promise.all([cotations(), prisma.planOrder.findMany({ where: { day } })]);
     for (const c of q) {

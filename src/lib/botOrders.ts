@@ -16,7 +16,8 @@ import { prisma } from "@/lib/prisma";
 import { pushAll } from "@/lib/push";
 import { pushPrefs } from "@/lib/planData";
 import { sessionDate } from "@/lib/databento/clock";
-import { dayKey } from "@/lib/tradingPlan";
+import { dayKey, blocksFor, afterMs, BLACKOUT_MS, type Blocking } from "@/lib/tradingPlan";
+import { exitAt } from "@/lib/exitTime";
 import { noterEvenement } from "@/lib/planEvents";
 
 /** La clé partagée, posée sur Railway. Sans elle la porte est fermée, pas ouverte. */
@@ -93,19 +94,73 @@ const vue = (o: {
  * passait, et trois lignes mortes attendaient en production. À retirer :
  * ceux qu'il a passés et que le journal a depuis annulés — parce qu'une autre
  * paire a été remplie, ou parce que le trader les a retirés à la main — et
- * dont le retrait n'est pas confirmé. Les deux listes sont vides la plupart
- * du temps ; c'est normal, le script peut interroger toutes les vingt
- * secondes sans rien coûter.
+ * dont le retrait n'est pas confirmé. À sortir : les positions dont l'heure de
+ * sortie du plan est passée — quatre heures après le remplissage, et jamais
+ * après 16h Chicago. Les trois listes sont vides la plupart du temps ; c'est
+ * normal, le script peut interroger toutes les vingt secondes sans rien
+ * coûter.
+ *
+ * Sortir n'est pas annuler, et les deux listes ne se recoupent jamais : on
+ * annule un ordre qui n'a pas été rempli, on sort d'une position qui l'est.
  */
-export async function travailDuBot(): Promise<{ aPoser: OrdreBot[]; aRetirer: (OrdreBot & { raison: string })[] }> {
-  const [poser, retirer] = await Promise.all([
+export async function travailDuBot(): Promise<{
+  aPoser: OrdreBot[];
+  aRetirer: (OrdreBot & { raison: string })[];
+  aSortir: (OrdreBot & { raison: string })[];
+}> {
+  const [poser, retirer, sortir] = await Promise.all([
     prisma.planOrder.findMany({ where: { day: dayKey(sessionDate(Date.now())), status: "pending", botSentAt: null }, orderBy: { createdAt: "asc" } }),
     prisma.planOrder.findMany({ where: { status: "cancelled", botSentAt: { not: null }, botCancelAt: null }, orderBy: { createdAt: "asc" } }),
+    prisma.planOrder.findMany({ where: { status: "filled", exitAskedAt: { not: null }, botExitAt: null }, orderBy: { createdAt: "asc" } }),
   ]);
   return {
     aPoser: poser.map(vue),
     aRetirer: retirer.map((o) => ({ ...vue(o), raison: o.cancelReason ?? "Annulé." })),
+    aSortir: sortir.map((o) => ({ ...vue(o), raison: o.exitReason === "news" ? "News imminente." : "Durée maximale atteinte." })),
   };
+}
+
+/**
+ * Pose la demande de sortie sur les positions dont l'heure est venue.
+ *
+ * Appelée par le passage des rappels, chaque minute. Automatique parce que ce
+ * sont des règles du plan et non des décisions :
+ *
+ * - **durée** : au-delà de quatre heures, ou après 16h Chicago, la position
+ *   sort du cadre mesuré au backtest ;
+ * - **news** : dix minutes avant une publication qui bloque la paire — trente
+ *   pour un chiffre en glissement annuel — le plan ne veut plus d'ordre
+ *   dessus ; y rester en position serait plus risqué encore qu'y entrer.
+ *
+ * La raison est gardée sur la ligne parce qu'elle commande la ré-entrée : la
+ * durée clôt la ligne pour la journée, la news ne fait que l'interrompre.
+ *
+ * Rend ce qui a été demandé, pour le journal du serveur.
+ */
+export async function demanderLesSorties(maintenant: number, blocking: Blocking[]): Promise<string[]> {
+  const enCours = await prisma.planOrder.findMany({ where: { status: "filled", filledAt: { not: null }, exitAskedAt: null } });
+  const faites: string[] = [];
+
+  for (const o of enCours) {
+    if (!o.filledAt) continue;
+    const duree = exitAt(o.filledAt.getTime()) <= maintenant;
+    // Une news qui bloque cette paire, assez proche pour que la fenêtre soit
+    // déjà fermée : c'est la même avance que pour les ordres.
+    const news = blocksFor(o.symbol, blocking).find((n) => n.at - BLACKOUT_MS <= maintenant && maintenant < n.at + afterMs(n));
+    if (!duree && !news) continue;
+
+    const raison = duree ? "duree" : "news";
+    await prisma.planOrder.update({ where: { id: o.id }, data: { exitAskedAt: new Date(maintenant), exitReason: raison } });
+    await noterEvenement({
+      day: o.day,
+      symbol: o.symbol,
+      kind: "bot",
+      message: duree ? "Durée maximale atteinte : sortie demandée au bot." : `Sortie demandée au bot avant « ${news!.title} ».`,
+      warn: duree ? null : "La paire pourra reprendre sa ligne quand la fenêtre rouvrira.",
+    });
+    faites.push(`${o.symbol} ${o.side} (${raison})`);
+  }
+  return faites;
 }
 
 /** Un prix lisible dans une notification, sans dépendre du tick de la paire. */
@@ -117,9 +172,11 @@ const joli = (p: number) => p.toFixed(5).replace(/0+$/, "").replace(/\.$/, "");
  * Un échec est écrit sur la ligne plutôt que renvoyé au script seul, pour que
  * le trader le voie dans Ordres du jour sans aller lire un log.
  */
-export async function reponseDuBot(id: string, quoi: "pose" | "retrait", erreur?: string) {
+export async function reponseDuBot(id: string, quoi: "pose" | "retrait" | "sortie", erreur?: string) {
   const o = await prisma.planOrder.findUnique({ where: { id } });
   if (!o) return { status: 404 as const, corps: { error: "Ordre inconnu." } };
+
+  const verbe = quoi === "pose" ? "poser" : quoi === "retrait" ? "retirer" : "sortir de";
 
   if (erreur) {
     await prisma.planOrder.update({ where: { id }, data: { botError: String(erreur).slice(0, 300) } });
@@ -127,22 +184,37 @@ export async function reponseDuBot(id: string, quoi: "pose" | "retrait", erreur?
       day: o.day,
       symbol: o.symbol,
       kind: "echec",
-      message: `Le bot n'a pas pu ${quoi === "pose" ? "poser" : "retirer"} l'ordre.`,
+      message: `Le bot n'a pas pu ${verbe} l'ordre.`,
       warn: String(erreur).slice(0, 300),
     });
     return { status: 200 as const, corps: { ok: true, note: "Échec enregistré sur la ligne." } };
   }
 
+  const maintenant = new Date();
   await prisma.planOrder.update({
     where: { id },
-    data: quoi === "pose" ? { botSentAt: new Date(), botError: null } : { botCancelAt: new Date(), botError: null },
+    data:
+      quoi === "pose"
+        ? { botSentAt: maintenant, botError: null }
+        : quoi === "retrait"
+          ? { botCancelAt: maintenant, botError: null }
+          : { botExitAt: maintenant, botError: null },
   });
 
+  const pourquoi = o.exitReason === "news" ? "avant la news" : "durée maximale";
   await noterEvenement({
     day: o.day,
     symbol: o.symbol,
     kind: "bot",
-    message: quoi === "pose" ? `Le bot a posé l'ordre dans VolFix : entrée ${joli(o.entry)}.` : "Le bot a retiré l'ordre dans VolFix.",
+    message:
+      quoi === "pose"
+        ? `Le bot a posé l'ordre dans VolFix : entrée ${joli(o.entry)}.`
+        : quoi === "retrait"
+          ? "Le bot a retiré l'ordre dans VolFix."
+          : `Le bot est sorti de la position dans VolFix (${pourquoi}).`,
+    // La sortie laisse le résultat à saisir : le bot sort au marché, il ne
+    // connaît pas le prix obtenu.
+    warn: quoi === "sortie" ? "Saisis le résultat sur la carte." : null,
   });
 
   const prefs = await pushPrefs();
@@ -151,7 +223,9 @@ export async function reponseDuBot(id: string, quoi: "pose" | "retrait", erreur?
     await pushAll(
       quoi === "pose"
         ? { title: `Ordre passé · ${o.symbol} ${sens}`, body: `entrée ${joli(o.entry)} · SL ${joli(o.sl)} · TP1 ${joli(o.tp1)}`, url: "/trading-plan", tag: `bot-${id}` }
-        : { title: `Ordre retiré · ${o.symbol} ${sens}`, body: o.cancelReason ?? `entrée ${joli(o.entry)}`, url: "/trading-plan", tag: `bot-annul-${id}` }
+        : quoi === "retrait"
+          ? { title: `Ordre retiré · ${o.symbol} ${sens}`, body: o.cancelReason ?? `entrée ${joli(o.entry)}`, url: "/trading-plan", tag: `bot-annul-${id}` }
+          : { title: `Position soldée · ${o.symbol} ${sens}`, body: `${pourquoi} · saisis le résultat`, url: "/trading-plan", tag: `bot-sortie-${id}` }
     );
   }
   return { status: 200 as const, corps: { ok: true } };

@@ -878,6 +878,30 @@ model PlanOrder {
   /** Quand l'annulation a été transmise au bot, pour un ordre qu'il avait reçu. */
   botCancelAt  DateTime?
 
+  /**
+   * Quand la sortie a été demandée au bot, et quand il l'a faite.
+   *
+   * La demande est automatique : le passage des rappels la pose dès que
+   * l'heure de sortie du plan est atteinte — quatre heures après le
+   * remplissage, et jamais après 16h Chicago.
+   *
+   * Distinct de l'annulation : annuler retire un ordre qui n'a pas été rempli,
+   * sortir solde une position qui l'est. Confondre les deux laisserait soit
+   * une position ouverte qu'on croit fermée, soit une sortie non voulue.
+   */
+  exitAskedAt  DateTime?
+  botExitAt    DateTime?
+
+  /**
+   * Pourquoi : "duree" (quatre heures, ou 16h Chicago) ou "news".
+   *
+   * La distinction commande la ré-entrée. Une sortie pour durée clôt la ligne
+   * pour la journée : le plan ne la travaille plus. Une sortie pour news est
+   * une interruption — la ligne reste valable, et la paire peut reprendre dès
+   * que la fenêtre rouvre.
+   */
+  exitReason   String?
+
   @@index([day])
 }
 

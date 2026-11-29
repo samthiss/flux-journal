@@ -166,9 +166,19 @@ export async function markPlanOrderPulled(id: string) {
 export async function resendPlanOrder(id: string) {
   await exigeProprietaire();
   const o = await prisma.planOrder.findUniqueOrThrow({ where: { id } });
+  const retrait = o.status === "cancelled";
   await prisma.planOrder.update({
     where: { id },
-    data: o.status === "cancelled" ? { botCancelAt: null, botError: null } : { botSentAt: null, botError: null },
+    data: retrait ? { botCancelAt: null, botError: null } : { botSentAt: null, botError: null },
+  });
+  // Une ligne dans le fil, sinon le bouton semble ne rien faire : le bot
+  // reprend l'ordre en vingt secondes et la carte redevient « posé » avant
+  // qu'on ait vu le moindre changement.
+  await noterEvenement({
+    day: o.day,
+    symbol: o.symbol,
+    kind: "bot",
+    message: retrait ? "Retrait renvoyé au bot." : "Ordre renvoyé au bot : il le reprendra à sa prochaine interrogation.",
   });
   done();
 }
