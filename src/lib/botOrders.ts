@@ -126,39 +126,32 @@ export async function travailDuBot(): Promise<{
  * Appelée par le passage des rappels, chaque minute. Automatique parce que ce
  * sont des règles du plan et non des décisions :
  *
- * - **durée** : au-delà de quatre heures, ou après 16h Chicago, la position
- *   sort du cadre mesuré au backtest ;
- * - **news** : dix minutes avant une publication qui bloque la paire — trente
- *   pour un chiffre en glissement annuel — le plan ne veut plus d'ordre
- *   dessus ; y rester en position serait plus risqué encore qu'y entrer.
+ * La seule règle de sortie du plan : quatre heures après le remplissage, et
+ * jamais après 16h Chicago.
  *
- * La raison est gardée sur la ligne parce qu'elle commande la ré-entrée : la
- * durée clôt la ligne pour la journée, la news ne fait que l'interrompre.
+ * Une news ne fait PAS sortir d'une position. Elle interdit d'entrer, et elle
+ * fait retirer un ordre qui n'est pas rempli — c'est tout. Sortir en plus des
+ * positions ouvertes a été mesuré le 29.11.2026 : **−381 $/mois sur le
+ * carnet, 10 %, sans que le drawdown baisse d'un dollar** (§5 de
+ * docs/backtesting.md). Le plan traverse les news une fois rempli, et c'est
+ * ce que mesurent ses chiffres.
  *
  * Rend ce qui a été demandé, pour le journal du serveur.
  */
-export async function demanderLesSorties(maintenant: number, blocking: Blocking[]): Promise<string[]> {
+export async function demanderLesSorties(maintenant: number): Promise<string[]> {
   const enCours = await prisma.planOrder.findMany({ where: { status: "filled", filledAt: { not: null }, exitAskedAt: null } });
   const faites: string[] = [];
 
   for (const o of enCours) {
-    if (!o.filledAt) continue;
-    const duree = exitAt(o.filledAt.getTime()) <= maintenant;
-    // Une news qui bloque cette paire, assez proche pour que la fenêtre soit
-    // déjà fermée : c'est la même avance que pour les ordres.
-    const news = blocksFor(o.symbol, blocking).find((n) => n.at - BLACKOUT_MS <= maintenant && maintenant < n.at + afterMs(n));
-    if (!duree && !news) continue;
-
-    const raison = duree ? "duree" : "news";
-    await prisma.planOrder.update({ where: { id: o.id }, data: { exitAskedAt: new Date(maintenant), exitReason: raison } });
+    if (!o.filledAt || exitAt(o.filledAt.getTime()) > maintenant) continue;
+    await prisma.planOrder.update({ where: { id: o.id }, data: { exitAskedAt: new Date(maintenant), exitReason: "duree" } });
     await noterEvenement({
       day: o.day,
       symbol: o.symbol,
       kind: "bot",
-      message: duree ? "Durée maximale atteinte : sortie demandée au bot." : `Sortie demandée au bot avant « ${news!.title} ».`,
-      warn: duree ? null : "La paire pourra reprendre sa ligne quand la fenêtre rouvrira.",
+      message: "Durée maximale atteinte : sortie demandée au bot.",
     });
-    faites.push(`${o.symbol} ${o.side} (${raison})`);
+    faites.push(`${o.symbol} ${o.side}`);
   }
   return faites;
 }

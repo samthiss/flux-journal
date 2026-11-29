@@ -118,6 +118,16 @@ export type Settings = {
   newsWindow?: number;
   rules?: Rules;
   /**
+   * Solder la position au début du blackout, et laisser la paire reprendre le
+   * niveau après la publication — la règle que l'app applique depuis le
+   * 29.11.2026, à mesurer contre celle du plan.
+   *
+   * Le plan du backtest fait l'inverse : un trade rempli se gère jusqu'au bout
+   * et traverse les news. Laissé à false par défaut pour que les chiffres
+   * publiés ne bougent pas.
+   */
+  flatBeforeNews?: boolean;
+  /**
    * This symbol's share of the prop firm's drawdown, in money at `lots`: under
    * "pnl", a configuration that reaches it is out. Null for none.
    */
@@ -300,7 +310,17 @@ export function findTouches(b: Bars, level: number, tick: number, rearmTicks: nu
   return out;
 }
 
-export function simulate(b: Bars, touch: Touch, cfg: Config, tick: number, maxHours: number, flatAt: number | null = null, fillRule: Fill | null = null): Trade | null {
+export function simulate(
+  b: Bars,
+  touch: Touch,
+  cfg: Config,
+  tick: number,
+  maxHours: number,
+  flatAt: number | null = null,
+  fillRule: Fill | null = null,
+  /** Instants, croissants, où la position doit être plate : les débuts de blackout. */
+  flatAtNews: number[] | null = null
+): Trade | null {
   const eps = tick * 1e-3;
   const d = touch.dir;
   let entry = touch.zone + d * cfg.offset * tick;
@@ -364,6 +384,13 @@ export function simulate(b: Bars, touch: Touch, cfg: Config, tick: number, maxHo
   let limit = b.t[fill] + maxHours * 3600000;
   // Closed on the bar before the hour, at its close.
   if (flatAt !== null) limit = Math.min(limit, nextChicagoHour(b.t[fill], flatAt) - 60000);
+  // Une news à venir ferme la position comme le ferait la durée maximale : au
+  // marché, sur la dernière minute avant le blackout. Le résultat sort donc
+  // en « TO », ce qu'il est — une sortie au temps, pas au prix.
+  if (flatAtNews) {
+    const prochain = flatAtNews.find((t) => t > b.t[fill]);
+    if (prochain !== undefined) limit = Math.min(limit, prochain - 60000);
+  }
   const n = b.t.length;
 
   if (kind === "fixed") {
@@ -912,6 +939,15 @@ export async function analyse(
     }
     return true;
   };
+  /**
+   * Les débuts de blackout, croissants : les instants où une position doit
+   * être plate sous la règle de l'app.
+   */
+  const sortiesNews =
+    settings.flatBeforeNews && rules.blackout ? [...major].map((at) => at - rules.blackout!.before * 60000).sort((a, c) => a - c) : null;
+  /** Une sortie provoquée par une news : au temps, et juste avant un blackout. */
+  const sortieNews = (t: Trade) => t.out === "TO" && !!sortiesNews?.some((s) => Math.abs(t.end - (s - 60000)) < 60000);
+
   /** The first fills of each Chicago day, up to the cap. */
   const capped = (trades: Trade[], r: Rules) => {
     if (r.maxPerDay === null) return trades;
@@ -922,13 +958,19 @@ export async function analyse(
       const k = perDay.get(d) ?? 0;
       if (k >= r.maxPerDay!) return false;
       perDay.set(d, k + 1);
+      // Une position quittée pour une news n'a pas rendu son verdict : elle a
+      // été interrompue. Elle ne consomme donc pas le trade du jour, et la
+      // paire peut reprendre après la publication — c'est la ré-entrée que
+      // l'app applique. Sans ça, sortir avant une news reviendrait à perdre
+      // la séance.
+      if (sortieNews(t)) perDay.set(d, k);
       return true;
     });
   };
   const run = (cfg: Config, r: Rules) => {
     const trades: Trade[] = [];
     for (const touch of touches) {
-      const tr = simulate(b, touch, cfg, tick, settings.maxHours, r.flatAt, settings.fill ?? null);
+      const tr = simulate(b, touch, cfg, tick, settings.maxHours, r.flatAt, settings.fill ?? null, sortiesNews);
       if (tr && allowed(tr, r)) trades.push(tr);
     }
     return trades;

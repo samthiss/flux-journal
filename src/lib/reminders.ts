@@ -8,7 +8,7 @@ import { afterMs, orderWindows, windowEndReason, dayKey, type Blocking } from "@
 import { sessionDate } from "@/lib/databento/clock";
 import { fmtPrice } from "@/lib/databento/format";
 import { COTATION_PERIMEE_MIN, ageMin, cotations, ligneLaPlusProche, releverCotations } from "@/lib/quotes";
-import { nettoyerPropositions, posesAutomatiques } from "@/lib/autoOrders";
+import { nettoyerPropositions, posesAutomatiques, retirerPourNews } from "@/lib/autoOrders";
 import { demanderLesSorties } from "@/lib/botOrders";
 import { noterEvenement, purgerVieuxEvenements } from "@/lib/planEvents";
 
@@ -126,9 +126,14 @@ export async function remindersTick(now = Date.now()) {
     const retires = await nettoyerPropositions(now, plans, blocking, day);
     if (retires.length) console.log("propositions retirées :", retires.join(" · "));
 
-    // Les sorties que le plan impose : quatre heures, 16h Chicago, ou une news
-    // imminente sur la paire. Le bot les prend à son interrogation suivante.
-    const sorties = await demanderLesSorties(now, blocking);
+    // Les ordres posés que la fenêtre de news vient de fermer : retirés, puis
+    // reposés par la pose automatique quand elle rouvre.
+    const avantNews = await retirerPourNews(now, plans, blocking, day);
+    if (avantNews.length) console.log("ordres retirés avant news :", avantNews.join(" · "));
+
+    // La sortie que le plan impose : quatre heures, et jamais après 16h
+    // Chicago. Le bot la prend à son interrogation suivante.
+    const sorties = await demanderLesSorties(now);
     if (sorties.length) console.log("sorties demandées :", sorties.join(" · "));
 
     const [q, duJour] = await Promise.all([cotations(), prisma.planOrder.findMany({ where: { day } })]);

@@ -256,6 +256,12 @@ function bars(symbol: string, source: string): Dataset {
       // a session that opened by the level, or beyond it, is passed — a
       // quarter fewer trades, for a lower drawdown and nearly the same profit.
       rules: { ...DEFAULT_RULES, hours: [2, 14], excludeHours: pair.excludeHours, blackout: { before: 10, after: 10, all: true }, minApproach: 15 },
+      // FLAT_NEWS=1 solde la position au début du blackout et rend le niveau
+      // à la paire après la publication — la règle que l'app applique depuis
+      // le 29.11.2026. Le plan, lui, traverse les news : c'est l'écart à
+      // mesurer, et il est éteint par défaut pour que les chiffres publiés
+      // restent ceux du plan.
+      flatBeforeNews: process.env.FLAT_NEWS === "1",
       // Two lots, always. No ceiling on the pair alone: the book's drawdown
       // is what the account lives on, and it is checked once every pair is in.
       ddLimit: PAIR_DD_CAP,

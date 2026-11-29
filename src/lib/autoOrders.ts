@@ -28,7 +28,7 @@
 import { prisma } from "@/lib/prisma";
 import { pushAll } from "@/lib/push";
 import { ageMin, cotations, ligneLaPlusProche } from "@/lib/quotes";
-import { COTATION_MAX_MIN, MARGE_TICKS, RESTE_MIN, orderPrices, orderWindows, type Blocking, type PairPlan } from "@/lib/tradingPlan";
+import { BLACKOUT_MS, COTATION_MAX_MIN, MARGE_TICKS, RESTE_MIN, afterMs, blocksFor, orderPrices, orderWindows, type Blocking, type PairPlan } from "@/lib/tradingPlan";
 import { fmtPrice } from "@/lib/databento/format";
 import { noterEvenement } from "@/lib/planEvents";
 
@@ -57,25 +57,21 @@ export async function posesAutomatiques(now: number, plans: PairPlan[], blocking
     const w = orderWindows(p, day, blocking).find(([a, b]) => now >= a && now < b);
     if (!w || w[1] - now < RESTE_MIN * 60000) continue;
 
-    /**
-     * Une position quittée à cause d'une news ne compte pas comme un trade
-     * fait : la ligne n'a pas rendu son verdict, elle a été interrompue. Elle
-     * redevient donc disponible dès que la fenêtre rouvre, après la
-     * publication. Une sortie pour durée maximale, elle, clôt la ligne pour la
-     * journée — le plan ne la retravaille pas.
-     */
-    const interrompu = (o: { exitReason: string | null; botExitAt: Date | null }) => o.exitReason === "news" && o.botExitAt !== null;
-
     // La paire est finie si elle a tradé, et occupée si elle a déjà un ordre.
     const siens = duJour.filter((o) => o.symbol === c.symbol);
-    if (siens.some((o) => (o.status === "filled" || o.status === "closed") && !interrompu(o))) continue;
+    if (siens.some((o) => o.status === "filled" || o.status === "closed")) continue;
     if (siens.some((o) => o.status === "pending" || o.status === "proposed")) continue;
 
     const proche = ligneLaPlusProche(c.price, p.levels, p.tick);
     if (!proche || Math.abs(proche.ticks) > MARGE_TICKS) continue;
-    // Une ligne déjà travaillée aujourd'hui, même annulée, ne se repose pas —
-    // sauf si c'est la news qui l'a interrompue.
-    if (siens.some((o) => Math.abs(o.level - proche.niveau) < p.tick / 2 && !interrompu(o))) continue;
+    /**
+     * Une ligne déjà travaillée aujourd'hui, même annulée, ne se repose pas —
+     * sauf si c'est une news qui a fait retirer l'ordre. Ce retrait-là est une
+     * pause imposée par le plan, pas un renoncement : la ligne n'a rien rendu,
+     * et elle reprend quand la fenêtre rouvre.
+     */
+    const pause = (o: { status: string; cancelReason: string | null }) => o.status === "cancelled" && o.cancelReason === RAISON_NEWS;
+    if (siens.some((o) => Math.abs(o.level - proche.niveau) < p.tick / 2 && !pause(o))) continue;
 
     /**
      * Le sens vient du côté d'où le prix arrive, comme le backtest le compte :
@@ -128,6 +124,53 @@ export async function posesAutomatiques(now: number, plans: PairPlan[], blocking
  * fraîche. Un ordre confirmé, lui, ne bouge pas : il est devenu la décision du
  * trader.
  */
+/**
+ * Ce que porte `cancelReason` d'un ordre retiré pour une news.
+ *
+ * Comparé mot pour mot : c'est ce qui distingue un retrait temporaire d'un
+ * retrait définitif, et donc ce qui autorise à reposer la ligne après la
+ * publication. Une chaîne plutôt qu'une colonne de plus, puisque la raison
+ * doit de toute façon être lisible dans Ordres du jour.
+ */
+export const RAISON_NEWS = "News : ordre retiré, il sera reposé après.";
+
+/**
+ * Retire les ordres **posés** que la fenêtre de news vient de fermer.
+ *
+ * Le plan l'exige — « pas d'ordre de 10 min avant à 10 min après chaque news
+ * 3 étoiles » — mais seules les propositions étaient nettoyées : un ordre
+ * confirmé restait chez le courtier et pouvait être rempli en pleine
+ * publication, exactement ce que la règle interdit.
+ *
+ * Le retrait est temporaire. La raison le dit, et `posesAutomatiques` repose
+ * la ligne dès que la fenêtre rouvre — l'ordre n'est alors rempli que si le
+ * prix revient dessus.
+ */
+export async function retirerPourNews(now: number, plans: PairPlan[], blocking: Blocking[], day: string): Promise<string[]> {
+  const poses = await prisma.planOrder.findMany({ where: { day, status: "pending" } });
+  if (!poses.length) return [];
+  const retires: string[] = [];
+  for (const o of poses) {
+    const p = plans.find((x) => x.symbol === o.symbol);
+    if (!p) continue;
+    // Une news de la paire dont la fenêtre couvre l'instant présent. Les
+    // heures écartées et la fin des horaires ne comptent pas ici : elles ne
+    // rouvrent pas, et un ordre confirmé reste la décision du trader.
+    const news = blocksFor(p.symbol, blocking).find((n) => n.at - BLACKOUT_MS <= now && now < n.at + afterMs(n));
+    if (!news) continue;
+    await prisma.planOrder.update({ where: { id: o.id }, data: { status: "cancelled", cancelReason: RAISON_NEWS } });
+    await noterEvenement({
+      day,
+      symbol: o.symbol,
+      kind: "annule",
+      message: `Ordre retiré avant « ${news.title} ».`,
+      warn: "Il sera reposé quand la fenêtre rouvrira, si le prix est encore à portée.",
+    });
+    retires.push(`${o.symbol} ${o.side} (${news.title})`);
+  }
+  return retires;
+}
+
 export async function nettoyerPropositions(now: number, plans: PairPlan[], blocking: Blocking[], day: string): Promise<string[]> {
   const props = await prisma.planOrder.findMany({ where: { day, status: "proposed" } });
   if (!props.length) return [];
