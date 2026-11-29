@@ -43,22 +43,22 @@ const dit = (o: { symbol: string; side: string; entry: number; level: number }, 
   `${o.side === "Long" ? "achat" : "vente"} ${fmtPrice(o.level, o.symbol, tick)} · entrée ${fmtPrice(o.entry, o.symbol, tick)}`;
 
 /**
- * Prévenir que des ordres dorment chez le courtier.
+ * Prévenir que des ordres annulés ici dorment encore chez le courtier.
  *
- * Le journal sait annuler, le bot d'exécution ne sait pas : son fichier de
- * signal ne porte qu'un ordre d'entrée. Un ordre annulé ici reste donc posé
- * dans VolFix, et s'il est rempli plus tard c'est un second trade sur la
- * paire — ce que le plan interdit, et que le backtest n'a jamais compté. D'où
- * la notification immédiate, puis les relances de `remindersTick` jusqu'à ce
- * que le retrait soit confirmé.
+ * Le bot sait les retirer depuis le 29.11.2026 : ils passent par `aRetirer` et
+ * il clique CANCEL ALL sur la paire. La notification reste, parce qu'elle ne
+ * prévient pas d'une corvée mais d'un RISQUE : tant que le retrait n'est pas
+ * confirmé, l'ordre peut être rempli chez le courtier, et ce serait un second
+ * trade sur la paire — ce que le plan interdit et que le backtest n'a jamais
+ * compté. Les relances de `remindersTick` s'arrêtent dès que c'est confirmé.
  */
 async function aRetirerAlaMain(orders: { symbol: string; side: string; entry: number }[], raison: string) {
   if (!orders.length) return;
   if (!(await pushPrefs()).bot) return;
   const quoi = orders.map((o) => `${o.symbol} ${o.side === "Long" ? "achat" : "vente"} à ${o.entry}`).join(" · ");
   await pushAll({
-    title: orders.length > 1 ? `Retire ${orders.length} ordres dans VolFix` : `Retire ton ordre ${orders[0].symbol} dans VolFix`,
-    body: `${quoi}. ${raison} Le bot ne sait pas annuler : confirme dans Ordres du jour quand c'est fait.`,
+    title: orders.length > 1 ? `${orders.length} ordres à retirer dans VolFix` : `Ordre ${orders[0].symbol} à retirer dans VolFix`,
+    body: `${quoi}. ${raison} Le bot s'en charge dans les 20 s ; Ordres du jour dira s'il a échoué.`,
     url: "/trading-plan",
     tag: "bot-retrait",
   });
@@ -114,7 +114,7 @@ export async function fillPlanOrder(id: string, filledAt: string) {
       symbol: o.symbol,
       kind: "retrait",
       message: `${posesParLeBot.length} ordre${posesParLeBot.length > 1 ? "s" : ""} de la paire annulé${posesParLeBot.length > 1 ? "s" : ""} : un trade par jour et par paire.`,
-      warn: "Le bot ne sait pas annuler : retire-le à la main dans VolFix.",
+      warn: "Le bot les retire dans les 20 s ; si ça échoue, c'est écrit sur la carte.",
     });
   done();
 }
@@ -131,7 +131,7 @@ export async function removePlanOrder(id: string) {
   const o = await prisma.planOrder.findUnique({ where: { id } });
   if (o?.botSentAt && !o.botCancelAt) {
     await prisma.planOrder.update({ where: { id }, data: { status: "cancelled", cancelReason: "Retiré depuis le journal : à retirer dans VolFix." } });
-    await noterEvenement({ day: o.day, symbol: o.symbol, kind: "retrait", message: "Retiré du journal, mais le bot l'avait posé.", warn: "À retirer à la main dans VolFix." });
+    await noterEvenement({ day: o.day, symbol: o.symbol, kind: "retrait", message: "Retiré du journal, mais le bot l'avait posé.", warn: "Le bot le retire dans les 20 s ; sans confirmation, les relances reprendront." });
     await aRetirerAlaMain([o], "Tu l'as retiré du journal.");
     done();
     return;
@@ -170,7 +170,7 @@ export async function refusePlanOrder(id: string) {
   const o = await prisma.planOrder.findUniqueOrThrow({ where: { id } });
   if (o.status !== "proposed") throw new Error("Cet ordre n'est pas une proposition.");
   await prisma.planOrder.update({ where: { id }, data: { status: "cancelled", cancelReason: "Proposition refusée." } });
-  await noterEvenement({ day: o.day, symbol: o.symbol, kind: "annule", message: "Proposition refusée : pas d'ordre sur cette ligne aujourd'hui." });
+  await noterEvenement({ day: o.day, symbol: o.symbol, kind: "annule", message: "Proposition refusée : pas d'ordre sur cette zone aujourd'hui." });
   done();
 }
 

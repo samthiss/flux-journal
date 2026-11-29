@@ -18,9 +18,10 @@
  *   - éteint par défaut ; c'est de l'argent réel sans personne devant l'écran ;
  *   - uniquement dans une fenêtre d'ordres de la paire, ce qui exclut déjà les
  *     news et les heures écartées : `orderWindows` les a retirées ;
- *   - et seulement s'il reste du temps dans cette fenêtre, parce que le bot ne
- *     sait pas annuler : un ordre posé cinq minutes avant un blackout serait à
- *     retirer à la main aussitôt ;
+ *   - et seulement s'il reste du temps dans cette fenêtre : un ordre posé cinq
+ *     minutes avant un blackout n'a pas le temps de se remplir, et le retirer
+ *     aussitôt est un aller-retour pour rien. Le bot sait annuler depuis le
+ *     29.11.2026, donc ce n'est plus une corvée manuelle — ça reste inutile ;
  *   - une cotation de plus d'un quart d'heure n'autorise rien — pour agir, le
  *     seuil est plus serré que pour prévenir ;
  *   - un ordre en attente au plus par paire, et rien si la paire a déjà tradé.
@@ -101,7 +102,7 @@ export async function posesAutomatiques(now: number, plans: PairPlan[], blocking
       symbol: c.symbol,
       kind: statut === "pending" ? "pose" : "propose",
       message: statut === "pending" ? `Ordre posé tout seul : ${quoi}.` : `Ordre préparé : ${quoi}. En attente de ta confirmation.`,
-      warn: `Prix à ${Math.abs(proche.ticks)} ticks de la ligne, relevé il y a ${ageMin(c, now)} min.`,
+      warn: `Prix à ${Math.abs(proche.ticks)} ticks de la zone, relevé il y a ${ageMin(c, now)} min.`,
     });
     await pushAll(
       statut === "pending"

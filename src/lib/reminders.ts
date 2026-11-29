@@ -157,7 +157,7 @@ export async function remindersTick(now = Date.now()) {
       });
       await pushOnce(`approche|${day}|${c.symbol}|${proche.niveau}`, {
         title: `${c.symbol} à ${Math.abs(proche.ticks)} ticks de ${fmtPrice(proche.niveau, c.symbol, p.tick)}`,
-        body: `${fmtPrice(c.price, c.symbol, p.tick)} il y a ${age} min (prix différé). Pose ton ordre si la ligne tient.`,
+        body: `${fmtPrice(c.price, c.symbol, p.tick)} il y a ${age} min (prix différé). Pose ton ordre si la zone tient.`,
         url: URL,
         tag: `approche-${c.symbol}-${proche.niveau}`,
       });
@@ -184,7 +184,10 @@ export async function remindersTick(now = Date.now()) {
         day: o.day,
         symbol: o.symbol,
         kind: "retrait",
-        message: `Toujours posé chez le courtier : à retirer à la main dans VolFix.`,
+        // Cinq minutes sans que le bot confirme le retrait : il sait le faire,
+        // donc s'il ne l'a pas fait c'est qu'il est arrêté, bloqué, ou que
+        // VolFix a refusé. La main reste la seule issue.
+        message: `Le bot n'a pas confirmé le retrait : retire-le à la main dans VolFix.`,
         warn: o.cancelReason,
       });
       await pushOnce(`retrait|${o.id}|${tour}`, {

@@ -21,12 +21,16 @@ Rien d'autre à configurer. Les deux listes sont vides la plupart du temps,
 donc interroger toutes les vingt secondes ne coûte rien.
 
 Ce que le bot VolFix reçoit : une ligne dans ~/volfix-bot/signal.txt,
-« 6B LONG 1.3863 » pour poser ou « ANNULER 6B LONG » pour retirer. Le prix
-n'est qu'un rappel : le bot ne le traduit plus en hauteur d'écran. Il pose
-l'ordre à une distance fixe du centre du graphique — au-dessus pour un short,
-en dessous pour un long — et c'est le trader qui le glisse ensuite au niveau
-exact dans VolFix. Le SL et les TP viennent du template de la paire, pas du
-journal.
+« 6B LONG 1.3863 MAGENTA » pour poser ou « ANNULER 6B LONG » pour retirer.
+
+La COULEUR est la consigne qui compte : le bot cherche le trait de cette
+couleur sur la chart et pose l'ordre dessus, au pixel près. Le trait est
+tracé d'avance, puisque la couleur appartient au niveau et non à l'ordre.
+Sans trait de cette couleur, ou s'il y en a deux, le bot pose à distance fixe
+du prix courant et le trader ajuste. Le prix dans le signal n'est qu'un
+rappel : il n'est plus traduit en hauteur d'écran.
+
+Le SL et les TP viennent du template de la paire, pas du journal.
 
 Le journal n'est prévenu qu'une fois le fichier vidé par bot.py, ce qu'il fait
 après avoir cliqué : c'est la seule preuve qu'il a lu le signal. Ça ne prouve

@@ -153,9 +153,9 @@ const input: React.CSSProperties = { fontFamily: "inherit", fontSize: 12, backgr
 
 const CHECKLIST = [
   { id: "news", label: "News 3★ du jour repérées", hint: "Voir « News du jour » : aucun ordre 10 min avant → 10 min après ; 30 min après une news YoY (inflation, PIB…), les deux stratégies." },
-  { id: "night", label: "Niveaux touchés cette nuit vérifiés sur le graphique", hint: "Un niveau touché la nuit, à une heure exclue ou pendant une news ne compte qu'après un éloignement de 30 ticks." },
-  { id: "approach", label: "Approche ≥ 15 ticks depuis 17h pour chaque niveau", hint: "Séance ouverte à moins de 15 ticks du niveau : pas d'ordre sur ce niveau." },
-  { id: "crossed", label: "Niveaux traversés dans la séance écartés", hint: "Un niveau traversé ne se trade plus dans l'autre sens aujourd'hui." },
+  { id: "night", label: "Zones touchées cette nuit vérifiées sur le graphique", hint: "Une zone touchée la nuit, à une heure exclue ou pendant une news ne compte qu'après un éloignement de 30 ticks." },
+  { id: "approach", label: "Approche ≥ 15 ticks depuis 17h pour chaque zone", hint: "Séance ouverte à moins de 15 ticks de la zone : pas d'ordre sur cette zone." },
+  { id: "crossed", label: "Zones traversées dans la séance écartées", hint: "Une zone traversée ne se trade plus dans l'autre sens aujourd'hui." },
   { id: "newscross", label: "Niveau traversé par une news 3★ : écarté pour la journée", hint: "Si la bougie d'une news 3★ traverse ta zone, plus d'ordre sur cette zone jusqu'à la séance suivante (backtest : 7 trades sur l'an, 2 gagnants, −406 $)." },
   { id: "orders", label: "Ordres limites posés : 2 lots, SL attaché", hint: "Déplie une paire et clique la zone achat ou vente : l'ordre s'ajoute sous le plan." },
   { id: "blackout", label: "Ordres retirés avant chaque blackout et news", hint: "La colonne ÉTAT des ordres posés dit à quelle heure les retirer." },
@@ -167,7 +167,7 @@ const PREF_ROWS: [keyof Prefs, string, string][] = [
   ["news", "News 3★", "15 min avant chaque news 3★ des devises de tes paires, pendant tes heures d'ordres."],
   ["pull", "Retrait d'ordre", "1 min avant chaque blackout, news 3★ ou fin des ordres : retire les ordres posés concernés."],
   ["bot", "Bot d'exécution", "Quand le bot confirme qu'il a passé ou retiré un ordre, avec son prix d'entrée."],
-  ["approche", "Approche d'une ligne", "Quand le prix arrive à moins d'un stop d'une de tes lignes, pendant tes heures d'ordres. Prix gratuit, différé d'environ 10 min."],
+  ["approche", "Approche d'une zone", "Quand le prix arrive à moins d'un stop d'une de tes zones, pendant tes heures d'ordres. Prix gratuit, différé d'environ 10 min."],
 ];
 
 export default function TradingPlan({
@@ -545,7 +545,7 @@ export default function TradingPlan({
     <>
       {filVu.length === 0 ? (
         <div style={{ color: DIM, padding: "12px 10px", lineHeight: 1.6 }}>
-          Rien encore aujourd&apos;hui. Le fil se remplit tout seul : approche d&apos;une ligne, ordre préparé, confirmation, remplissage, clôture.
+          Rien encore aujourd&apos;hui. Le fil se remplit tout seul : approche d&apos;une zone, ordre préparé, confirmation, remplissage, clôture.
         </div>
       ) : (
         <div style={{ maxHeight: 260, overflowY: "auto" }}>
@@ -573,7 +573,7 @@ export default function TradingPlan({
     ["ÉCARTÉS", "#8A8A8A", orders.filter((o) => o.status === "cancelled")],
   ];
   const VIDE: Record<string, string> = {
-    "À CONFIRMER": "Rien à décider. Le journal prépare un ordre quand le prix arrive sur une ligne.",
+    "À CONFIRMER": "Rien à décider. Le journal prépare un ordre quand le prix arrive sur une zone.",
     POSÉS: "Aucun ordre chez le courtier.",
     "EN POSITION": "Aucun trade en cours.",
     ÉCARTÉS: "Rien d'écarté aujourd'hui.",
@@ -592,7 +592,7 @@ export default function TradingPlan({
                   <span style={{ marginLeft: "auto", fontSize: 13, fontWeight: 700, color: TXT }}>{px(o.entry, o.symbol)}</span>
                 </div>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 12, fontSize: 11, marginTop: 5 }}>
-                  <span style={{ color: DIM }}>NIV {px(o.level, o.symbol)}</span>
+                  <span style={{ color: DIM }}>ZONE {px(o.level, o.symbol)}</span>
                   <span style={{ color: LOSS }}>SL {px(o.sl, o.symbol)}</span>
                   <span style={{ color: GAIN }}>
                     TP {px(o.tp1, o.symbol)}
@@ -898,7 +898,7 @@ export default function TradingPlan({
           <div style={{ padding: "10px 12px", lineHeight: 1.65, fontSize: 13, color: "#F0F0F0" }}>
             {summary}
             <br />
-            <span style={{ color: ORANGE }}>À faire toi-même :</span> le prix différé dit où est le marché, pas le chemin qu&apos;il a pris. L&apos;appli ne voit donc ni les niveaux touchés cette nuit, ni l&apos;approche de 15 ticks depuis 17h, ni un niveau traversé. Vérifie-les sur ton graphique avant de poser tes ordres (checklist à droite).
+            <span style={{ color: ORANGE }}>À faire toi-même :</span> le prix différé dit où est le marché, pas le chemin qu&apos;il a pris. L&apos;appli ne voit donc ni les zones touchées cette nuit, ni l&apos;approche de 15 ticks depuis 17h, ni une zone traversée. Vérifie-les sur ton graphique avant de poser tes ordres (checklist à droite).
           </div>
         </Panel>
         <Panel title="FIL DE LA SÉANCE" right={filVu.length ? `${filVu.length} ÉVÉNEMENT${filVu.length > 1 ? "S" : ""}` : "RIEN ENCORE"} style={{ borderColor: "#4A3410" }}>
@@ -1007,7 +1007,7 @@ export default function TradingPlan({
               </div>
             </div>
           </Panel>
-          <Panel title="PLAN PAR PAIRE · FENÊTRES ET NIVEAUX" right="CLIC = PRIX D'ORDRE PAR NIVEAU">
+          <Panel title="PLAN PAR PAIRE · FENÊTRES ET ZONES" right="CLIC = PRIX D'ORDRE PAR ZONE">
             <div style={{ overflowX: "auto" }}>
               <div style={{ minWidth: 760 }}>
                 <div style={{ display: "grid", gridTemplateColumns: "48px 140px 1fr 64px 80px 80px", gap: 8, padding: "5px 10px", color: DIM, fontSize: 10.5, borderBottom: "1px solid #2E2E2E" }}>
@@ -1016,7 +1016,7 @@ export default function TradingPlan({
                   <span>FENÊTRES D&apos;ORDRES (CT)</span>
                   <span style={{ textAlign: "right" }}>STOP</span>
                   <span style={{ textAlign: "right" }}>TP1→TP2</span>
-                  <span style={{ textAlign: "right" }}>NIVEAUX</span>
+                  <span style={{ textAlign: "right" }}>ZONES</span>
                 </div>
                 {pairs.map((p) => {
                   const st = statusOf(p.symbol);
@@ -1152,7 +1152,7 @@ export default function TradingPlan({
                                       disabled={pending}
                                       onClick={() => act(() => setLevelColor(p.symbol, L, couleurSuivante(c)))}
                                       title={`Trait ${NOMS[c]} — clique pour passer en ${NOMS[couleurSuivante(c)]}`}
-                                      aria-label={`Couleur du niveau ${px(L, p.symbol)} : ${NOMS[c]}. Cliquer pour ${NOMS[couleurSuivante(c)]}.`}
+                                      aria-label={`Couleur de la zone ${px(L, p.symbol)} : ${NOMS[c]}. Cliquer pour ${NOMS[couleurSuivante(c)]}.`}
                                       style={{ height: 10, padding: 0, border: "none", background: "transparent", cursor: pending ? "default" : "pointer", display: "flex", alignItems: "center" }}
                                     >
                                       <span style={{ width: "100%", height: 3, background: TEINTES[c] }} />
@@ -1167,10 +1167,10 @@ export default function TradingPlan({
                             );
                           })}
                           <div style={{ color: DIM, fontSize: 11, marginTop: 6 }}>
-                            Achat si le prix descend sur le niveau, vente s&apos;il monte dessus · entrée{" "}
-                            {p.offset >= 0 ? `${p.offset} tick avant le` : `${-p.offset} ticks au-delà du`} niveau · 2 lots, TP1 sur 1 lot, runner en trailing.{" "}
-                            <span style={{ color: ORANGE }}>Clique une zone achat ou vente pour créer l&apos;ordre.</span>{" "}
-                            Le trait à gauche dit de quelle couleur tracer le niveau dans VolFix : le bot pose l&apos;ordre dessus, au pixel près.{" "}
+                            Achat si le prix descend sur la zone, vente s&apos;il monte dessus · entrée{" "}
+                            {p.offset >= 0 ? `${p.offset} tick avant la` : `${-p.offset} ticks au-delà de la`} zone · 2 lots, TP1 sur 1 lot, runner en trailing.{" "}
+                            <span style={{ color: ORANGE }}>Clique un prix d&apos;achat ou de vente pour créer l&apos;ordre.</span>{" "}
+                            Le trait à gauche dit de quelle couleur tracer la zone dans VolFix : le bot pose l&apos;ordre dessus, au pixel près.{" "}
                             Clique-le pour changer de couleur si la tienne est déjà d&apos;une autre.
                           </div>
                         </div>
@@ -1200,8 +1200,8 @@ export default function TradingPlan({
             ))}
             {orders.length === 0 ? (
               <div style={{ color: DIM, padding: "14px 10px", lineHeight: 1.6 }}>
-                Aucun ordre pour l&apos;instant. Le journal en prépare un dès que le prix arrive sur une de tes lignes — ou déplie une paire ci-dessus et clique une{" "}
-                <span style={{ color: BUY }}>zone d&apos;achat</span> ou de <span style={{ color: SELL }}>vente</span>.
+                Aucun ordre pour l&apos;instant. Le journal en prépare un dès que le prix arrive sur une de tes zones — ou déplie une paire ci-dessus et clique un{" "}
+                <span style={{ color: BUY }}>prix d&apos;achat</span> ou de <span style={{ color: SELL }}>vente</span>.
               </div>
             ) : (
               /**
@@ -1365,9 +1365,9 @@ export default function TradingPlan({
                 {prefs.autoPose ? "✓" : ""}
               </span>
               <span style={{ flex: 1 }}>
-                <span style={{ color: prefs.autoPose ? LOSS : TXT, fontWeight: 700 }}>Poser l&apos;ordre tout seul à {MARGE_TICKS} ticks d&apos;une ligne</span>
+                <span style={{ color: prefs.autoPose ? LOSS : TXT, fontWeight: 700 }}>Poser l&apos;ordre tout seul quand le marché est à {MARGE_TICKS} ticks d&apos;une zone</span>
                 <span style={{ display: "block", color: DIM, fontSize: 11, marginTop: 2, lineHeight: 1.45 }}>
-                  Dans tes fenêtres uniquement, donc jamais pendant une news. Un ordre en attente au plus par paire, rien si la paire a déjà tradé, et rien à moins de {RESTE_MIN} min de la fin d&apos;une fenêtre — le bot ne sait pas annuler.
+                  Dans tes fenêtres uniquement, donc jamais pendant une news. Un ordre en attente au plus par paire, rien si la paire a déjà tradé, et rien à moins de {RESTE_MIN} min de la fin d&apos;une fenêtre — un ordre qui n&apos;a pas le temps de se remplir ne sert à rien. Le bot pose sur ton trait de couleur et sait le retirer tout seul.
                   {prefs.autoPose ? " Des ordres réels partent sans que tu regardes." : ""}
                 </span>
               </span>
@@ -1475,7 +1475,7 @@ export default function TradingPlan({
               {summary}
               {summaryOpen && (
                 <div style={{ marginTop: 6 }}>
-                  <span style={{ color: ORANGE }}>À faire toi-même :</span> sans flux de prix, l&apos;appli ne voit pas quels niveaux ont été touchés cette nuit ni l&apos;approche depuis 17h. Vérifie-les sur ton graphique avant de poser tes ordres (checklist dans JOUR).
+                  <span style={{ color: ORANGE }}>À faire toi-même :</span> sans flux de prix, l&apos;appli ne voit pas quelles zones ont été touchées cette nuit ni l&apos;approche depuis 17h. Vérifie-les sur ton graphique avant de poser tes ordres (checklist dans JOUR).
                 </div>
               )}
             </div>
@@ -1576,7 +1576,7 @@ export default function TradingPlan({
                       );
                     })}
                     <div style={{ color: DIM, fontSize: 10.5, lineHeight: 1.5 }}>
-                      Achat si le prix descend sur le niveau, vente s&apos;il monte dessus · entrée {p.offset >= 0 ? `${p.offset} tick avant le` : `${-p.offset} ticks au-delà du`} niveau.
+                      Achat si le prix descend sur la zone, vente s&apos;il monte dessus · entrée {p.offset >= 0 ? `${p.offset} tick avant la` : `${-p.offset} ticks au-delà de la`} zone.
                     </div>
                   </div>
                 )}
