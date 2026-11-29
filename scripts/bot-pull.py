@@ -145,9 +145,10 @@ def send_signal_to_bot(market: str, side: str, prix: float | None = None) -> Non
     """Dépose le signal que le bot VolFix surveille.
 
     Une ligne : « 6B LONG 1.3863 ». Le prix est celui de l'entrée calculée par
-    le journal, et le bot s'en sert pour trouver la hauteur de l'échelle où
-    poser l'ordre — à condition d'avoir été calibré sur ce marché. Sans prix,
-    il retombe sur son pixel fixe, et l'ordre part là où l'échelle se trouve.
+    le journal. Le bot ne s'en sert plus pour viser : depuis le 29.11.2026 il
+    pose l'ordre à distance fixe du centre d'une chart centrée, et le trader le
+    glisse au niveau exact lui-même. Le prix reste dans le signal parce qu'il
+    s'affiche dans sa console et dit quel niveau est visé.
 
     Le SL et les TP restent ceux de son template VolFix : le signal ne les
     porte pas.
@@ -215,10 +216,15 @@ def accuser(ordre_id: str, fait: str, erreur: str | None = None) -> None:
 
 
 # Les ordres qu'on vient de se faire refuser, et quand : inutile de les
-# représenter toutes les vingt secondes. Un prix hors de l'échelle le restera
-# tant que le trader n'aura pas recalibré.
+# représenter toutes les vingt secondes, un écran qui n'est pas dans le bon
+# état le reste un moment.
+#
+# Deux minutes, et non dix : le repos protège d'un ordre qui raterait en
+# boucle, mais dix minutes rendaient toute mise au point impossible — on
+# corrige la cause en trente secondes puis on attend un quart d'heure. Au
+# besoin, redémarrer le pont efface les repos en cours.
 REFUSES: dict[str, float] = {}
-REPOS_APRES_REFUS = 600.0
+REPOS_APRES_REFUS = 120.0
 
 
 def un_tour() -> None:
