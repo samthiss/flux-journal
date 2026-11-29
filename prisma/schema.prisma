@@ -893,6 +893,20 @@ model PlanOrder {
   botExitAt    DateTime?
 
   /**
+   * La couleur du trait à dessiner sur la chart pour cet ordre.
+   *
+   * Le bot pose l'ordre SUR la ligne tracée à la main : elle est le niveau, au
+   * pixel près. Quand deux niveaux d'une même paire sont posés le même jour,
+   * deux traits de la même couleur feraient refuser le choix au bot, qui
+   * retomberait sur sa pose à distance fixe — le niveau exact serait perdu.
+   *
+   * Écrite à la création et jamais changée : le trader a déjà tracé son trait,
+   * la couleur ne peut pas bouger sous lui. Nulle quand les trois étaient
+   * prises, et la ligne le dit alors au lieu d'en réattribuer une.
+   */
+  lineColor    String?
+
+  /**
    * Pourquoi : "duree" (quatre heures, ou 16h Chicago) ou "news".
    *
    * La distinction commande la ré-entrée. Une sortie pour durée clôt la ligne

@@ -10,6 +10,7 @@ import { fmtPrice } from "@/lib/databento/format";
 import { pushAll } from "@/lib/push";
 import { pushPrefs } from "@/lib/planData";
 import { noterEvenement } from "@/lib/planEvents";
+import { couleurLibre, VIVANTS } from "@/lib/lineColors";
 
 const done = () => revalidatePath("/trading-plan");
 
@@ -56,7 +57,10 @@ export async function addPlanOrder(day: string, symbol: string, level: number, s
   const already = await prisma.planOrder.findFirst({ where: { day, symbol, level, side, status: { not: "cancelled" } } });
   if (already) return;
   const px = orderPrices(p, level)[side === "Long" ? "buy" : "sell"];
-  const cree = await prisma.planOrder.create({ data: { day, symbol, side, level, entry: px.entry, sl: px.sl, tp1: px.tp1, tp2: px.tp2 } });
+  const lineColor = couleurLibre(
+    (await prisma.planOrder.findMany({ where: { day, symbol, status: { in: VIVANTS } }, select: { lineColor: true } })).map((o) => o.lineColor),
+  );
+  const cree = await prisma.planOrder.create({ data: { day, symbol, side, level, entry: px.entry, sl: px.sl, tp1: px.tp1, tp2: px.tp2, lineColor } });
   await noterEvenement({ day, symbol, kind: "pose", message: `Ordre posé à la main : ${dit(cree, p.tick)}.` });
   done();
 }

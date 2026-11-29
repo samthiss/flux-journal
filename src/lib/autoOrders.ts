@@ -31,6 +31,7 @@ import { ageMin, cotations, ligneLaPlusProche } from "@/lib/quotes";
 import { BLACKOUT_MS, COTATION_MAX_MIN, MARGE_TICKS, RESTE_MIN, afterMs, blocksFor, orderPrices, orderWindows, type Blocking, type PairPlan } from "@/lib/tradingPlan";
 import { fmtPrice } from "@/lib/databento/format";
 import { noterEvenement } from "@/lib/planEvents";
+import { couleurLibre, NOMS, VIVANTS } from "@/lib/lineColors";
 
 /**
  * Un tour : l'ordre est créé quand le prix arrive sur une ligne.
@@ -80,13 +81,22 @@ export async function posesAutomatiques(now: number, plans: PairPlan[], blocking
      */
     const side: "Long" | "Short" = proche.ticks > 0 ? "Short" : "Long";
     const px = orderPrices(p, proche.niveau)[side === "Long" ? "buy" : "sell"];
+    // La couleur du trait à tracer, choisie parmi celles qu'aucun autre ordre
+    // vivant de la paire n'occupe : deux traits de la même couleur feraient
+    // refuser le choix au bot.
+    const lineColor = couleurLibre(
+      (await prisma.planOrder.findMany({ where: { day, symbol: c.symbol, status: { in: VIVANTS } }, select: { lineColor: true } })).map((o) => o.lineColor),
+    );
     const o = await prisma.planOrder.create({
-      data: { day, symbol: c.symbol, side, level: proche.niveau, entry: px.entry, sl: px.sl, tp1: px.tp1, tp2: px.tp2, status: statut },
+      data: { day, symbol: c.symbol, side, level: proche.niveau, entry: px.entry, sl: px.sl, tp1: px.tp1, tp2: px.tp2, status: statut, lineColor },
     });
     poses.push(`${c.symbol} ${side} ${fmtPrice(proche.niveau, c.symbol, p.tick)}`);
     duJour.push(o);
 
-    const quoi = `${side === "Long" ? "Achat" : "Vente"} ${fmtPrice(proche.niveau, c.symbol, p.tick)} · entrée ${fmtPrice(px.entry, c.symbol, p.tick)} · SL ${fmtPrice(px.sl, c.symbol, p.tick)}`;
+    // La couleur fait partie de la consigne : sans elle, le trader ne sait pas
+    // quel trait tracer, et le bot posera loin du niveau faute de repère.
+    const trait = lineColor ? ` · trait ${NOMS[lineColor]}` : " · PAS DE COULEUR LIBRE, trace à la main";
+    const quoi = `${side === "Long" ? "Achat" : "Vente"} ${fmtPrice(proche.niveau, c.symbol, p.tick)} · entrée ${fmtPrice(px.entry, c.symbol, p.tick)} · SL ${fmtPrice(px.sl, c.symbol, p.tick)}${trait}`;
     await noterEvenement({
       day,
       symbol: c.symbol,

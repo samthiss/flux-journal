@@ -28,6 +28,7 @@ import {
   MARGE_TICKS,
   RESTE_MIN,
 } from "@/lib/tradingPlan";
+import { TEINTES, NOMS, type Couleur } from "@/lib/lineColors";
 import { confirmPlanOrder, refusePlanOrder, addPlanOrder, closePlanOrder, fillPlanOrder, markPlanOrderPulled, removePlanOrder, resendPlanOrder, setPushPrefs, unfillPlanOrder } from "@/lib/actions/planOrders";
 import { addPushDevice, pushPublicKey, removePushDevice, sendTestPush } from "@/lib/actions/reminders";
 
@@ -60,6 +61,8 @@ export type PlanOrderRow = {
   botSentAt: string | null;
   botCancelAt: string | null;
   botError: string | null;
+  /** La couleur du trait à tracer sur la chart pour que le bot pose dessus. */
+  lineColor: string | null;
 };
 type Prefs = { exit: boolean; news: boolean; pull: boolean; bot: boolean; approche: boolean; autoPose: boolean };
 
@@ -587,6 +590,25 @@ export default function TradingPlan({
                     {o.tp2 !== null ? ` → ${px(o.tp2, o.symbol)}` : ""}
                   </span>
                 </div>
+                {/*
+                  La couleur du trait, tant que l'ordre attend. C'est une
+                  consigne de dessin, pas une décoration : le bot pose SUR ce
+                  trait. Sans couleur libre, il posera loin du niveau et le
+                  trader devra glisser l'ordre lui-même — la carte le dit
+                  plutôt que de le laisser découvrir.
+                */}
+                {(st === "proposed" || st === "pending") &&
+                  (o.lineColor ? (
+                    <div style={{ fontSize: 11.5, marginTop: 6, display: "flex", alignItems: "center", gap: 6, color: DIM }}>
+                      <span style={{ width: 22, height: 3, background: TEINTES[o.lineColor as Couleur] ?? DIM, display: "inline-block" }} />
+                      trace le trait {NOMS[o.lineColor as Couleur] ?? o.lineColor.toLowerCase()} à {px(o.level, o.symbol)}
+                    </div>
+                  ) : (
+                    <div style={{ fontSize: 11.5, marginTop: 6, color: ORANGE }}>
+                      Pas de couleur libre : le bot posera loin du niveau, à ajuster à la main.
+                    </div>
+                  ))}
+
                 {v.info && <div style={{ fontSize: 11.5, marginTop: 6, color: v.infoColor }}>{v.info}</div>}
                 {(() => {
                   const b = botView(o);

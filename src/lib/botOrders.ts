@@ -59,6 +59,14 @@ export type OrdreBot = {
   day: string;
   /** Depuis quand l'ordre attend, en ISO. */
   createdAt: string;
+  /**
+   * La couleur du trait à suivre sur la chart, ou null.
+   *
+   * Le bot pose l'ordre SUR cette ligne : elle est le niveau. Null quand
+   * aucune couleur n'était libre — il posera alors à distance fixe du prix,
+   * et le trader ajustera à la main comme avant.
+   */
+  couleur: string | null;
 };
 
 const vue = (o: {
@@ -72,6 +80,7 @@ const vue = (o: {
   level: number;
   day: string;
   createdAt: Date;
+  lineColor: string | null;
 }): OrdreBot => ({
   id: o.id,
   symbol: o.symbol,
@@ -83,6 +92,7 @@ const vue = (o: {
   level: o.level,
   day: o.day,
   createdAt: o.createdAt.toISOString(),
+  couleur: o.lineColor,
 });
 
 /**

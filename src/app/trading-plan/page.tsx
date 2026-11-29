@@ -89,6 +89,7 @@ export default async function TradingPlanPage() {
         botSentAt: o.botSentAt?.toISOString() ?? null,
         botCancelAt: o.botCancelAt?.toISOString() ?? null,
         botError: o.botError,
+        lineColor: o.lineColor,
       }))}
     />
   );
