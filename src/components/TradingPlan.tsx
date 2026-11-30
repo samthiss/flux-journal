@@ -131,14 +131,43 @@ function berlinToday(hhmm: string, now: number) {
   return t;
 }
 
-function Panel({ title, right, children, style }: { title: React.ReactNode; right?: React.ReactNode; children: React.ReactNode; style?: React.CSSProperties }) {
+/**
+ * Un panneau repliable.
+ *
+ * L'en-tête est le bouton : un clic cache le contenu, un autre le rend. Ce qui
+ * est replié le reste d'une visite à l'autre, par titre — la page en compte
+ * une dizaine, et redéplier chaque matin ce qu'on ne lit jamais est un travail
+ * qu'on fait une fois pour toutes.
+ *
+ * `right` reste visible replié : c'est souvent le chiffre qui dit s'il vaut la
+ * peine d'ouvrir — le nombre d'événements du fil, le drawdown, les ordres du
+ * jour.
+ */
+function Panel({ title, right, children, style, id }: { title: React.ReactNode; right?: React.ReactNode; children: React.ReactNode; style?: React.CSSProperties; id?: string }) {
+  const cle = `trading-plan-plie-${id ?? (typeof title === "string" ? title : "")}`;
+  const [plieRaw, setPlie] = useLocal(cle);
+  const plie = plieRaw === "1";
   return (
     <section style={{ border: "1px solid #2E2E2E", background: "#000", minWidth: 0, ...style }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, padding: "4px 10px", background: "#1A1A1A", color: ORANGE, fontWeight: 700, fontSize: 11, letterSpacing: "0.04em" }}>
-        <span>{title}</span>
-        {right && <span style={{ color: DIM, fontWeight: 500 }}>{right}</span>}
+      {/*
+        Le bouton ne couvre que le titre, pas la barre entière : `right` porte
+        parfois des commandes — le filtre étoiles des news — et un bouton dans
+        un bouton n'est pas du HTML valide, en plus d'envoyer le clic au
+        mauvais.
+      */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, background: "#1A1A1A", color: ORANGE, fontWeight: 700, fontSize: 11, letterSpacing: "0.04em" }}>
+        <button
+          type="button"
+          onClick={() => setPlie(plie ? "0" : "1")}
+          aria-expanded={!plie}
+          style={{ flex: 1, minWidth: 0, textAlign: "left", border: 0, cursor: "pointer", padding: "4px 10px", background: "transparent", color: "inherit", fontFamily: "inherit", fontWeight: "inherit", fontSize: "inherit", letterSpacing: "inherit" }}
+        >
+          <span style={{ color: DIM, marginRight: 6 }}>{plie ? "▸" : "▾"}</span>
+          {title}
+        </button>
+        {right && <span style={{ color: DIM, fontWeight: 500, padding: "4px 10px 4px 0" }}>{right}</span>}
       </div>
-      {children}
+      {!plie && children}
     </section>
   );
 }
@@ -154,17 +183,6 @@ const btn = (color: string, filled = false): React.CSSProperties => ({
   color: filled ? "#000" : color,
 });
 const input: React.CSSProperties = { fontFamily: "inherit", fontSize: 12, background: "#000", color: TXT, border: "1px solid #444", padding: "2px 5px", colorScheme: "dark" };
-
-const CHECKLIST = [
-  { id: "news", label: "News 3★ du jour repérées", hint: "Voir « News du jour » : aucun ordre 10 min avant → 10 min après ; 30 min après une news YoY (inflation, PIB…), les deux stratégies." },
-  { id: "night", label: "Zones touchées cette nuit vérifiées sur le graphique", hint: "Une zone touchée la nuit, à une heure exclue ou pendant une news ne compte qu'après un éloignement de 30 ticks." },
-  { id: "approach", label: "Approche ≥ 15 ticks depuis 17h pour chaque zone", hint: "Séance ouverte à moins de 15 ticks de la zone : pas d'ordre sur cette zone." },
-  { id: "crossed", label: "Zones traversées dans la séance écartées", hint: "Une zone traversée ne se trade plus dans l'autre sens aujourd'hui." },
-  { id: "newscross", label: "Niveau traversé par une news 3★ : écarté pour la journée", hint: "Si la bougie d'une news 3★ traverse ta zone, plus d'ordre sur cette zone jusqu'à la séance suivante (backtest : 7 trades sur l'an, 2 gagnants, −406 $)." },
-  { id: "orders", label: "Ordres limites posés : 2 lots, SL attaché", hint: "Déplie une paire et clique la zone achat ou vente : l'ordre s'ajoute sous le plan." },
-  { id: "blackout", label: "Ordres retirés avant chaque blackout et news", hint: "La colonne ÉTAT des ordres posés dit à quelle heure les retirer." },
-  { id: "fill", label: "Heure de remplissage notée pour la notification de sortie", hint: "Dans « Ordres du jour » : saisis l'heure puis clique REMPLI." },
-];
 
 const PREF_ROWS: [keyof Prefs, string, string][] = [
   ["exit", "Sortie max", "15 min avant puis à la sortie : 4 h après le remplissage, au plus tard 16:00 CT · 23:00 Berlin."],
@@ -493,11 +511,8 @@ export default function TradingPlan({
     }
   const upcoming = reminders.filter((r) => r.at >= now).sort((a, b) => a.at - b.at);
 
-  // ---- Browser-kept: the checklist and the drawdown ----
-  const [checksRaw, setChecks] = useLocal(`trading-plan-checks-${day}`);
-  const checks: Record<string, boolean> = checksRaw ? JSON.parse(checksRaw) : {};
+  // ---- Browser-kept: the drawdown ----
   const [ddRaw, setDd] = useLocal("trading-plan-dd");
-  const doneCount = CHECKLIST.filter((c) => checks[c.id]).length;
 
   const alerts: { text: string; red: boolean }[] = [];
   if (dayOver) alerts.push({ text: `JOURNÉE FINIE : ${money(dayPnl)} (limite ${DAY_LIMIT} $). Ferme tout et retire tes ordres, plus aucun trade aujourd'hui.`, red: true });
@@ -993,9 +1008,47 @@ export default function TradingPlan({
         <Panel title="◆ RÉSUMÉ DU JOUR" right="PRIX DIFFÉRÉ ~10 MIN" style={{ borderColor: "#4A3410" }}>
           <div style={{ padding: "10px 12px", lineHeight: 1.6, fontSize: 12.5, color: "#F0F0F0" }}>{listeStatuts(false)}</div>
         </Panel>
-        <Panel title="FIL DE LA SÉANCE" right={filVu.length ? `${filVu.length} ÉVÉNEMENT${filVu.length > 1 ? "S" : ""}` : "RIEN ENCORE"} style={{ borderColor: "#4A3410" }}>
-          {panneauFil}
-        </Panel>
+          <Panel title="NEWS DU JOUR" right={<StarFilter stars={stars} toggle={toggleStars} />} style={{ borderColor: "#4A3410" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "44px 44px 36px 1fr 36px", gap: 8, padding: "5px 10px", color: DIM, fontSize: 10.5, borderBottom: "1px solid #2E2E2E" }}>
+              <span>CT</span>
+              <span>BER</span>
+              <span>DEV</span>
+              <span>ÉVÉNEMENT</span>
+              <span>IMP</span>
+            </div>
+            <div style={{ maxHeight: 420, overflowY: "auto" }}>
+            {!newsOk && <div style={{ padding: "10px", color: DIM }}>Le flux des news n&apos;a pas répondu — il sera relu dans l&apos;heure.</div>}
+            {newsOk && relevant.length === 0 && <div style={{ padding: "10px", color: DIM }}>{!stars.two && !stars.three ? "Aucun filtre choisi : active ★★★ ou ★★." : "Aucune news de ces étoiles pour tes paires ce jour-là."}</div>}
+            {relevant.map((n, i) => {
+              const t = n.at ? new Date(n.at).getTime() : null;
+              const block = n.impact === "high" && t !== null;
+              const past = t !== null && t < now;
+              return (
+                <div
+                  key={`${n.at}${n.title}${i}`}
+                  style={{ borderBottom: "1px solid #141414", color: past ? "#555" : block ? TXT : undefined, background: block && !past ? "#1F0E0E" : undefined, fontWeight: block && !past ? 600 : 400 }}
+                >
+                  <div style={{ display: "grid", gridTemplateColumns: "44px 44px 36px 1fr 36px", gap: 8, padding: "5px 10px", alignItems: "center" }}>
+                    <span>{t ? ctClock(t) : "—"}</span>
+                    <span style={{ color: DIM }}>{t ? berClock(t) : "—"}</span>
+                    <span style={{ color: past ? "#555" : TXT }}>{n.currency}</span>
+                    <span>{n.title}</span>
+                    <span style={{ color: block ? LOSS : DIM }}>{block ? "★★★" : "★★"}</span>
+                  </div>
+                  {block && t !== null && (
+                    <div style={{ padding: "0 10px 6px 106px", fontSize: 11, lineHeight: 1.6 }}>
+                      <span style={{ background: past ? "#555" : LOSS, color: "#000", fontWeight: 700, padding: "0 6px" }}>NE PAS TRADER : {whoText(n.currency)}</span>
+                      <br />
+                      <span style={{ color: past ? "#555" : LOSS }}>
+                        {ctClock(t - BLACKOUT_MS)}–{ctClock(t + afterMs(n))} CT · {berClock(t - BLACKOUT_MS)}–{berClock(t + afterMs(n))} BER{isBigRelease(n.title) ? " · YOY : 30 MIN APRÈS, LES DEUX STRATÉGIES" : ""}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+            </div>
+          </Panel>
       </div>
 
       {/* ---- Two columns: hours, plan and orders; news, checklist and notifications ---- */}
@@ -1365,82 +1418,9 @@ Les zones barrées le sont pour la journée.{" "}
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
-          <Panel title="NEWS DU JOUR" right={<StarFilter stars={stars} toggle={toggleStars} />}>
-            <div style={{ display: "grid", gridTemplateColumns: "44px 44px 36px 1fr 36px", gap: 8, padding: "5px 10px", color: DIM, fontSize: 10.5, borderBottom: "1px solid #2E2E2E" }}>
-              <span>CT</span>
-              <span>BER</span>
-              <span>DEV</span>
-              <span>ÉVÉNEMENT</span>
-              <span>IMP</span>
-            </div>
-            <div style={{ maxHeight: 420, overflowY: "auto" }}>
-            {!newsOk && <div style={{ padding: "10px", color: DIM }}>Le flux des news n&apos;a pas répondu — il sera relu dans l&apos;heure.</div>}
-            {newsOk && relevant.length === 0 && <div style={{ padding: "10px", color: DIM }}>{!stars.two && !stars.three ? "Aucun filtre choisi : active ★★★ ou ★★." : "Aucune news de ces étoiles pour tes paires ce jour-là."}</div>}
-            {relevant.map((n, i) => {
-              const t = n.at ? new Date(n.at).getTime() : null;
-              const block = n.impact === "high" && t !== null;
-              const past = t !== null && t < now;
-              return (
-                <div
-                  key={`${n.at}${n.title}${i}`}
-                  style={{ borderBottom: "1px solid #141414", color: past ? "#555" : block ? TXT : undefined, background: block && !past ? "#1F0E0E" : undefined, fontWeight: block && !past ? 600 : 400 }}
-                >
-                  <div style={{ display: "grid", gridTemplateColumns: "44px 44px 36px 1fr 36px", gap: 8, padding: "5px 10px", alignItems: "center" }}>
-                    <span>{t ? ctClock(t) : "—"}</span>
-                    <span style={{ color: DIM }}>{t ? berClock(t) : "—"}</span>
-                    <span style={{ color: past ? "#555" : TXT }}>{n.currency}</span>
-                    <span>{n.title}</span>
-                    <span style={{ color: block ? LOSS : DIM }}>{block ? "★★★" : "★★"}</span>
-                  </div>
-                  {block && t !== null && (
-                    <div style={{ padding: "0 10px 6px 106px", fontSize: 11, lineHeight: 1.6 }}>
-                      <span style={{ background: past ? "#555" : LOSS, color: "#000", fontWeight: 700, padding: "0 6px" }}>NE PAS TRADER : {whoText(n.currency)}</span>
-                      <br />
-                      <span style={{ color: past ? "#555" : LOSS }}>
-                        {ctClock(t - BLACKOUT_MS)}–{ctClock(t + afterMs(n))} CT · {berClock(t - BLACKOUT_MS)}–{berClock(t + afterMs(n))} BER{isBigRelease(n.title) ? " · YOY : 30 MIN APRÈS, LES DEUX STRATÉGIES" : ""}
-                      </span>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-            </div>
-          </Panel>
-          <Panel title="CHECKLIST AVANT LES ORDRES" right={`${doneCount} / ${CHECKLIST.length}`}>
-            {CHECKLIST.map((c) => {
-              const done = !!checks[c.id];
-              return (
-                <button
-                  key={c.id}
-                  type="button"
-                  aria-pressed={done}
-                  className="term-row"
-                  onClick={() => setChecks(JSON.stringify({ ...checks, [c.id]: !done }))}
-                  style={{ cursor: "pointer", display: "flex", gap: 10, alignItems: "flex-start", width: "100%", textAlign: "left", padding: "7px 10px", border: 0, borderBottom: "1px solid #141414", background: "transparent", fontFamily: "inherit", fontSize: "inherit", color: "inherit" }}
-                >
-                  <span
-                    style={{
-                      width: 16,
-                      height: 16,
-                      flexShrink: 0,
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      fontSize: 12,
-                      fontWeight: 700,
-                      ...(done ? { background: GAIN, color: "#000" } : { border: "1px solid #666" }),
-                    }}
-                  >
-                    {done ? "✓" : ""}
-                  </span>
-                  <span style={{ flex: 1 }}>
-                    <span style={{ color: done ? "#777" : TXT, textDecoration: done ? "line-through" : "none" }}>{c.label}</span>
-                    <span style={{ display: "block", color: DIM, fontSize: 11, marginTop: 2, lineHeight: 1.45 }}>{c.hint}</span>
-                  </span>
-                </button>
-              );
-            })}
-          </Panel>
+        <Panel title="FIL DE LA SÉANCE" right={filVu.length ? `${filVu.length} ÉVÉNEMENT${filVu.length > 1 ? "S" : ""}` : "RIEN ENCORE"}>
+          {panneauFil}
+        </Panel>
 
           <Panel title="NOTIFICATIONS" right={sub ? "CET APPAREIL : ACTIVÉ" : "CET APPAREIL : COUPÉ"}>
             <div style={{ padding: "8px 10px 4px", color: DIM, fontSize: 10.5, fontWeight: 700 }}>TYPES</div>
@@ -1734,12 +1714,6 @@ Les zones barrées le sont pour la journée.{" "}
 
         {/* ---- FIL ---- */}
         <div id="tp-fil" style={{ scrollMarginTop: 72, marginBottom: 14 }}>
-          <MobileHead title="FIL DE LA SÉANCE" right={filVu.length ? `${filVu.length} ÉVÉNEMENT${filVu.length > 1 ? "S" : ""}` : "RIEN ENCORE"} />
-          {panneauFil}
-        </div>
-
-        {/* ---- JOUR ---- */}
-        <div id="tp-jour" style={{ scrollMarginTop: 72, marginBottom: 14 }}>
           <MobileHead title="NEWS DU JOUR" right={<StarFilter stars={stars} toggle={toggleStars} />} />
           {!newsOk && <div style={{ padding: "10px 12px", color: DIM }}>Le flux des news n&apos;a pas répondu — il sera relu dans l&apos;heure.</div>}
           {newsOk && relevant.length === 0 && <div style={{ padding: "10px 12px", color: DIM }}>{!stars.two && !stars.three ? "Aucun filtre choisi : active ★★★ ou ★★." : "Aucune news de ces étoiles pour tes paires ce jour-là."}</div>}
@@ -1768,6 +1742,12 @@ Les zones barrées le sont pour la journée.{" "}
             );
           })}
 
+          <MobileHead title="FIL DE LA SÉANCE" right={filVu.length ? `${filVu.length} ÉVÉNEMENT${filVu.length > 1 ? "S" : ""}` : "RIEN ENCORE"} />
+          {panneauFil}
+        </div>
+
+        {/* ---- JOUR ---- */}
+        <div id="tp-jour" style={{ scrollMarginTop: 72, marginBottom: 14 }}>
           <MobileHead title="HORAIRES" right="1 LIGNE = 1 HEURE · ORANGE = MAINTENANT" />
           <div style={{ padding: "8px 12px" }}>
             <div style={{ display: "grid", gridTemplateColumns: `62px repeat(${pairs.length}, minmax(0, 1fr))`, gap: 3, fontSize: 12, position: "sticky", top: 72, background: "#000", padding: "4px 0", zIndex: 2 }}>
@@ -1849,29 +1829,6 @@ Les zones barrées le sont pour la journée.{" "}
             )}
           </div>
 
-          <MobileHead title="CHECKLIST" right={`${doneCount} / ${CHECKLIST.length}`} />
-          {CHECKLIST.map((c) => {
-            const done = !!checks[c.id];
-            return (
-              <button
-                key={c.id}
-                type="button"
-                aria-pressed={done}
-                onClick={() => setChecks(JSON.stringify({ ...checks, [c.id]: !done }))}
-                style={{ cursor: "pointer", width: "100%", textAlign: "left", border: 0, borderBottom: "1px solid #141414", background: "transparent", color: "inherit", fontFamily: "inherit", display: "flex", gap: 10, alignItems: "flex-start", padding: "10px 12px" }}
-              >
-                <Box on={done} />
-                <span style={{ flex: 1 }}>
-                  <span style={{ color: done ? "#777" : TXT, textDecoration: done ? "line-through" : "none" }}>{c.label}</span>
-                  <span style={{ display: "block", color: DIM, fontSize: 10.5, marginTop: 2, lineHeight: 1.45 }}>{c.hint}</span>
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* ---- NOTIFS ---- */}
-        <div id="tp-notifs" style={{ scrollMarginTop: 72, marginBottom: 14 }}>
           <MobileHead title="NOTIFICATIONS" right={sub ? "CET APPAREIL : ACTIVÉ" : "CET APPAREIL : COUPÉ"} />
           <div style={{ padding: "10px 12px 4px", color: DIM, fontSize: 10.5, fontWeight: 700 }}>PROCHAINES · HEURES DE BERLIN</div>
           {upcoming.length === 0 && <div style={{ color: DIM, padding: "8px 12px", fontSize: 11.5, lineHeight: 1.5 }}>Rien de prévu pour l&apos;instant. Marque un ordre « rempli » pour lancer le compte à rebours de sortie.</div>}
