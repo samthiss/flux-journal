@@ -30,13 +30,6 @@ const YAHOO: Record<string, string> = {
   ZW: "ZW=F",
 };
 
-/**
- * L'écart minimum entre l'ouverture et une zone pour que la zone reste jouable.
- *
- * Quinze ticks, comme la checklist du plan le demandait à la main.
- */
-export const ECART_OUVERTURE_TICKS = 15;
-
 /** Le début de la séance : 17h Chicago, la veille du jour de séance. */
 export function debutDeSeance(day: string): number {
   const [y, m, d] = day.split("-").map(Number);
@@ -109,13 +102,3 @@ export async function ouvertures(day: string): Promise<Record<string, { price: n
   return par;
 }
 
-/**
- * La zone est-elle écartée parce que la séance a ouvert dessus ?
- *
- * Faux si l'ouverture est inconnue : on ne devine pas. Une zone écartée à tort
- * ferait rater un trade du plan sans que rien ne le dise.
- */
-export function ecarteeParLOuverture(ouverture: number | undefined, niveau: number, tick: number): boolean {
-  if (ouverture === undefined) return false;
-  return Math.abs(ouverture - niveau) / tick < ECART_OUVERTURE_TICKS;
-}

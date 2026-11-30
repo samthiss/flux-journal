@@ -388,14 +388,48 @@ model TagOption {
  * Une ligne par paire et par jour de séance.
  */
 model SessionOpen {
-  symbol String
+  symbol   String
   /** Le jour de séance de Chicago, YYYY-MM-DD. */
-  day    String
-  price  Float
+  day      String
+  price    Float
   /** L'horodatage de la bougie retenue, pour pouvoir vérifier. */
-  at     DateTime
+  at       DateTime
+
+  /**
+   * Jusqu'où les bougies d'une minute ont été dépouillées pour cette séance.
+   *
+   * Le relevé des zones touchées est incrémental : à chaque passage on ne
+   * traite que ce qui est postérieur. Sans ce repère il faudrait redemander
+   * deux jours de bougies toutes les cinq minutes — 40 Ko par paire contre 9.
+   * Un trou trop grand fait repartir sur deux jours, pour ne rien manquer.
+   */
+  seenUpTo DateTime?
 
   @@id([symbol, day])
+}
+
+/**
+ * L'état d'une zone dans la séance : touchée hors fenêtre, et de combien le
+ * prix s'en est éloigné depuis.
+ *
+ * Règle du plan : une zone touchée la nuit, à une heure écartée ou pendant une
+ * news ne redevient jouable qu'après un éloignement de 30 ticks. Avant ça, le
+ * prix a déjà fait son travail sur la zone sans que le plan puisse en profiter.
+ *
+ * Seuls les passages HORS des fenêtres d'ordres comptent : dans une fenêtre,
+ * un ordre aurait été rempli, et c'est une autre règle qui s'applique.
+ */
+model ZoneTouch {
+  symbol      String
+  /** Le jour de séance de Chicago, YYYY-MM-DD. */
+  day         String
+  level       Float
+  /** Le dernier passage hors fenêtre. */
+  lastTouchAt DateTime
+  /** L'éloignement maximum depuis ce passage, en ticks. */
+  awayTicks   Float
+
+  @@id([symbol, day, level])
 }
 
 model PlanLevelColor {

@@ -1,0 +1,152 @@
+/**
+ * Les zones que le prix a déjà travaillées hors des fenêtres d'ordres.
+ *
+ * Règle du plan, tenue à la main jusqu'ici : **une zone touchée la nuit, à une
+ * heure écartée ou pendant une news ne redevient jouable qu'après un
+ * éloignement de 30 ticks**. Avant ça, le prix a fait son mouvement sur la
+ * zone sans que le plan puisse en profiter, et entrer après coup n'est pas ce
+ * que le backtest a compté.
+ *
+ * Seuls les passages HORS fenêtre comptent, et c'est le trader qui l'a tranché
+ * le 30.11.2026 : dans une fenêtre, un ordre aurait été rempli, et la paire
+ * serait finie pour la journée par une autre règle. Compter ces passages-là
+ * écarterait des zones que le plan autorise.
+ *
+ * Le relevé est **incrémental** : `SessionOpen.seenUpTo` dit jusqu'où les
+ * bougies ont été dépouillées, et seul le nouveau est traité. Redemander deux
+ * jours de bougies toutes les cinq minutes coûterait 40 Ko par paire au lieu
+ * de 9. Un trou plus grand que ce qu'une fenêtre courte couvre fait repartir
+ * sur deux jours, pour ne rien manquer.
+ *
+ * Même source que les cotations, donc même règle : **rien de relevé, rien
+ * d'écarté**. Rater une exclusion ne pose qu'un ordre que le trader voit ;
+ * inventer une exclusion ferait manquer un trade du plan en silence.
+ */
+import { prisma } from "@/lib/prisma";
+import { REARME_TICKS, orderWindows, type Blocking, type PairPlan } from "@/lib/tradingPlan";
+import { debutDeSeance } from "@/lib/sessionOpen";
+
+/** Les symboles de Yahoo, les mêmes que pour les cotations. */
+const YAHOO: Record<string, string> = {
+  "6B": "6B=F",
+  "6E": "6E=F",
+  "6J": "6J=F",
+  "6N": "6N=F",
+  "6C": "6C=F",
+  ZN: "ZN=F",
+  ZS: "ZS=F",
+  ZW: "ZW=F",
+};
+
+/** Au-delà de ce trou, on reprend deux jours de bougies plutôt que deux heures. */
+const TROU_MAX_MS = 90 * 60000;
+
+type Bougie = { t: number; h: number; l: number };
+
+/** Les bougies d'une minute, depuis un instant donné. */
+async function bougies(symbol: string, depuis: number, large: boolean): Promise<Bougie[] | string> {
+  const y = YAHOO[symbol];
+  if (!y) return `pas de symbole connu pour ${symbol}`;
+  try {
+    const r = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(y)}?interval=1m&range=${large ? "2d" : "1d"}`, {
+      // Un nom de client générique : rien du journal ni de son propriétaire ne
+      // part vers une adresse extérieure.
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; flux-journal)", Accept: "application/json" },
+      signal: AbortSignal.timeout(20000),
+      cache: "no-store",
+    });
+    if (!r.ok) return `HTTP ${r.status}`;
+    const j = (await r.json()) as {
+      chart?: { result?: { timestamp?: number[]; indicators?: { quote?: { high?: (number | null)[]; low?: (number | null)[] }[] } }[] };
+    };
+    const res = j.chart?.result?.[0];
+    const ts = res?.timestamp ?? [];
+    const q = res?.indicators?.quote?.[0];
+    const out: Bougie[] = [];
+    for (let i = 0; i < ts.length; i++) {
+      const h = q?.high?.[i];
+      const l = q?.low?.[i];
+      const t = ts[i] * 1000;
+      if (typeof h === "number" && typeof l === "number" && t >= depuis) out.push({ t, h, l });
+    }
+    return out;
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    return msg.includes("timeout") || msg.includes("abort") ? "pas de réponse en 20 s" : msg.slice(0, 120);
+  }
+}
+
+/** L'instant est-il dans une fenêtre d'ordres de la paire ? */
+const dansUneFenetre = (fenetres: [number, number][], t: number) => fenetres.some(([a, b]) => t >= a && t < b);
+
+/**
+ * Met à jour l'état des zones de chaque paire, en ne lisant que le nouveau.
+ *
+ * Rend ce qui a changé, pour le journal du serveur.
+ */
+export async function releverZones(plans: PairPlan[], blocking: Blocking[], day: string, maintenant: number): Promise<string[]> {
+  const ouverture = debutDeSeance(day);
+  if (maintenant < ouverture) return [];
+
+  const [etats, suivis] = await Promise.all([
+    prisma.zoneTouch.findMany({ where: { day } }),
+    prisma.sessionOpen.findMany({ where: { day }, select: { symbol: true, seenUpTo: true } }),
+  ]);
+  const vuJusqua = new Map(suivis.map((s) => [s.symbol, s.seenUpTo?.getTime() ?? null]));
+  const dit: string[] = [];
+
+  for (const p of plans) {
+    const vu = vuJusqua.get(p.symbol) ?? null;
+    // Pas encore commencé, ou trop de retard : on reprend large.
+    const large = vu === null || maintenant - vu > TROU_MAX_MS;
+    const depuis = vu === null ? ouverture : vu + 1;
+
+    const b = await bougies(p.symbol, depuis, large);
+    // Un échec ne touche à rien : `seenUpTo` ne bouge pas, le prochain passage
+    // reprendra au même endroit.
+    if (typeof b === "string" || !b.length) continue;
+
+    const fenetres = orderWindows(p, day, blocking);
+    const parZone = new Map(etats.filter((e) => e.symbol === p.symbol).map((e) => [e.level, { lastTouchAt: e.lastTouchAt.getTime(), awayTicks: e.awayTicks }]));
+
+    for (const c of b) {
+      const dehors = !dansUneFenetre(fenetres, c.t);
+      for (const L of p.levels) {
+        const touche = dehors && c.l <= L && L <= c.h;
+        if (touche) {
+          // Une nouvelle touche remet l'éloignement à zéro : c'est le dernier
+          // passage qui compte, pas le premier.
+          parZone.set(L, { lastTouchAt: c.t, awayTicks: 0 });
+          continue;
+        }
+        const e = parZone.get(L);
+        if (!e || c.t <= e.lastTouchAt) continue;
+        // L'éloignement se mesure sur tout ce qui suit la touche, fenêtre ou
+        // non : un mouvement du prix est un mouvement du prix.
+        const loin = Math.max(Math.abs(c.h - L), Math.abs(c.l - L)) / p.tick;
+        if (loin > e.awayTicks) e.awayTicks = loin;
+      }
+    }
+
+    for (const [level, e] of parZone) {
+      await prisma.zoneTouch.upsert({
+        where: { symbol_day_level: { symbol: p.symbol, day, level } },
+        create: { symbol: p.symbol, day, level, lastTouchAt: new Date(e.lastTouchAt), awayTicks: e.awayTicks },
+        update: { lastTouchAt: new Date(e.lastTouchAt), awayTicks: e.awayTicks },
+      });
+      if (e.awayTicks < REARME_TICKS) dit.push(`${p.symbol} ${level} (${Math.round(e.awayTicks)} ticks)`);
+    }
+
+    await prisma.sessionOpen.updateMany({ where: { symbol: p.symbol, day }, data: { seenUpTo: new Date(b[b.length - 1].t) } });
+  }
+  return dit;
+}
+
+/** L'état des zones de la séance, par paire puis par niveau. */
+export async function zonesTouchees(day: string): Promise<Record<string, Record<number, { lastTouchAt: Date; awayTicks: number }>>> {
+  const rows = await prisma.zoneTouch.findMany({ where: { day } });
+  const par: Record<string, Record<number, { lastTouchAt: Date; awayTicks: number }>> = {};
+  for (const r of rows) (par[r.symbol] ??= {})[r.level] = { lastTouchAt: r.lastTouchAt, awayTicks: r.awayTicks };
+  return par;
+}
+

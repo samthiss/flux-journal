@@ -109,6 +109,36 @@ export const COTATION_MAX_MIN = 15;
 /** Le temps qui doit rester dans la fenêtre pour qu'un ordre vaille d'être posé. */
 export const RESTE_MIN = 10;
 
+/**
+ * Les deux règles qui écartent une zone pour la journée.
+ *
+ * Elles étaient tenues à la main, dans la checklist, faute de voir le chemin
+ * du prix. Les bougies d'une minute le donnent — voir `sessionOpen` et
+ * `zoneTouch`, qui les relèvent. Ici ne vivent que les seuils et le jugement,
+ * sans base de données : l'affichage en a besoin et tourne dans le navigateur.
+ *
+ * Dans les deux cas, **ne rien savoir n'écarte rien**. Rater une exclusion ne
+ * pose qu'un ordre que le trader voit ; en inventer une ferait manquer un
+ * trade du plan sans que rien ne le dise.
+ */
+
+/** Une zone à moins de 15 ticks de l'ouverture de 17h ne se trade pas : pas d'approche. */
+export const ECART_OUVERTURE_TICKS = 15;
+
+/** Une zone touchée hors fenêtre ne redevient jouable qu'après 30 ticks d'éloignement. */
+export const REARME_TICKS = 30;
+
+/** La séance a-t-elle ouvert sur cette zone ? */
+export function ecarteeParLOuverture(ouverture: number | undefined, niveau: number, tick: number): boolean {
+  if (ouverture === undefined) return false;
+  return Math.abs(ouverture - niveau) / tick < ECART_OUVERTURE_TICKS;
+}
+
+/** La zone a-t-elle été travaillée hors fenêtre sans que le prix s'en éloigne ? */
+export function consommee(ecart: number | undefined): boolean {
+  return ecart !== undefined && ecart < REARME_TICKS;
+}
+
 /** The order prices on a level: entry, stop and targets, for a buy and a sell. */
 export function orderPrices(p: PairPlan, level: number) {
   const side = (dir: 1 | -1) => {

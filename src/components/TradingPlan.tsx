@@ -27,9 +27,12 @@ import {
   type PairPlan,
   MARGE_TICKS,
   RESTE_MIN,
+  ECART_OUVERTURE_TICKS,
+  REARME_TICKS,
+  consommee,
+  ecarteeParLOuverture,
 } from "@/lib/tradingPlan";
 import { TEINTES, NOMS, couleurDuNiveau, couleurSuivante, type Choisies, type Couleur } from "@/lib/lineColors";
-import { ECART_OUVERTURE_TICKS, ecarteeParLOuverture } from "@/lib/sessionOpen";
 import { setLevelColor, confirmPlanOrder, refusePlanOrder, addPlanOrder, closePlanOrder, fillPlanOrder, markPlanOrderPulled, removePlanOrder, resendPlanOrder, setPushPrefs, unfillPlanOrder } from "@/lib/actions/planOrders";
 import { addPushDevice, pushPublicKey, removePushDevice, sendTestPush } from "@/lib/actions/reminders";
 
@@ -182,6 +185,7 @@ export default function TradingPlan({
   fil,
   couleurs,
   ouvertures,
+  touchees,
   prefs,
   pushInfo,
 }: {
@@ -212,6 +216,14 @@ export default function TradingPlan({
    * paire dont l'ouverture n'a pas été lue — rien n'est alors écarté.
    */
   ouvertures: Record<string, number>;
+  /**
+   * Les zones déjà travaillées hors fenêtre, par paire puis par niveau.
+   *
+   * `ecart` est l'éloignement en ticks depuis le dernier passage : sous 30, la
+   * zone est consommée pour la journée. Absente d'ici, une zone n'a pas été
+   * touchée — ou rien n'a pu être relevé, et alors rien n'est écarté.
+   */
+  touchees: Record<string, Record<string, { ecart: number; at: string }>>;
   prefs: Prefs;
   /** What the server holds: the devices signed up, and the last reminders sent. */
   pushInfo: { devices: number; recent: { key: string; at: string }[] };
@@ -1113,6 +1125,10 @@ export default function TradingPlan({
                             // La séance a ouvert dessus : écartée pour la
                             // journée, et la pose automatique l'ignore déjà.
                             const ecartee = ecarteeParLOuverture(ouvertures[p.symbol], L, p.tick);
+                            // Travaillée la nuit, ou à une heure écartée, sans
+                            // que le prix s'en éloigne : consommée.
+                            const usee = touchees[p.symbol]?.[String(L)];
+                            const morte = ecartee || consommee(usee?.ecart);
                             const zone = (side: "Long" | "Short") => {
                               const q = side === "Long" ? o.buy : o.sell;
                               const has = hasOrder(p.symbol, L, side);
@@ -1150,8 +1166,14 @@ export default function TradingPlan({
                             return (
                               <div
                                 key={L}
-                                title={ecartee ? `Séance ouverte à moins de ${ECART_OUVERTURE_TICKS} ticks de cette zone : écartée aujourd'hui.` : undefined}
-                                style={{ display: "grid", gridTemplateColumns: "10px 84px minmax(0, 1fr) 12px minmax(0, 1fr)", gap: 8, alignItems: "center", padding: "2px 0", opacity: ecartee ? 0.4 : 1 }}
+                                title={
+                                  ecartee
+                                    ? `Séance ouverte à moins de ${ECART_OUVERTURE_TICKS} ticks de cette zone : écartée aujourd'hui.`
+                                    : consommee(usee?.ecart)
+                                      ? `Touchée hors fenêtre, le prix ne s'en est éloigné que de ${Math.round(usee!.ecart)} ticks : écartée jusqu'à ${REARME_TICKS}.`
+                                      : undefined
+                                }
+                                style={{ display: "grid", gridTemplateColumns: "10px 84px minmax(0, 1fr) 12px minmax(0, 1fr)", gap: 8, alignItems: "center", padding: "2px 0", opacity: morte ? 0.4 : 1 }}
                               >
                                 {/*
                                   La couleur du trait à tracer sur la chart pour
@@ -1176,7 +1198,7 @@ export default function TradingPlan({
                                     </button>
                                   );
                                 })()}
-                                <span style={{ color: TXT, fontWeight: 700, textDecoration: ecartee ? "line-through" : undefined }}>{px(L, p.symbol)}</span>
+                                <span style={{ color: TXT, fontWeight: 700, textDecoration: morte ? "line-through" : undefined }}>{px(L, p.symbol)}</span>
                                 {zone("Long")}
                                 <span />
                                 {zone("Short")}
@@ -1193,7 +1215,9 @@ export default function TradingPlan({
                               <>Séance ouverte à {px(ouvertures[p.symbol], p.symbol)} : les zones barrées sont à moins de {ECART_OUVERTURE_TICKS} ticks de l&apos;ouverture, donc écartées aujourd&apos;hui.</>
                             ) : (
                               <span style={{ color: ORANGE }}>Ouverture de 17h pas encore relevée : aucune zone n&apos;est écartée pour l&apos;instant.</span>
-                            )}
+                            )}{" "}
+                            Une zone touchée hors de tes fenêtres — la nuit, une heure écartée, une news — est barrée elle aussi, jusqu&apos;à ce que le prix s&apos;en éloigne de {REARME_TICKS} ticks.{" "}
+                            Dans tes fenêtres, un passage ne compte pas : un ordre y aurait été rempli.
                           </div>
                         </div>
                       )}

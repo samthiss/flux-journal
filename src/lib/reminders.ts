@@ -9,6 +9,7 @@ import { sessionDate } from "@/lib/databento/clock";
 import { fmtPrice } from "@/lib/databento/format";
 import { COTATION_PERIMEE_MIN, ageMin, cotations, ligneLaPlusProche, releverCotations } from "@/lib/quotes";
 import { releverOuvertures } from "@/lib/sessionOpen";
+import { releverZones } from "@/lib/zoneTouch";
 import { nettoyerPropositions, posesAutomatiques, retirerPourNews } from "@/lib/autoOrders";
 import { demanderLesSorties } from "@/lib/botOrders";
 import { noterEvenement, purgerVieuxEvenements } from "@/lib/planEvents";
@@ -123,6 +124,13 @@ export async function remindersTick(now = Date.now()) {
      */
     const ouvertes = await releverOuvertures(pairs, day, now);
     if (ouvertes.length) console.log("ouvertures relevées :", ouvertes.join(" · "));
+
+    /**
+     * Les zones déjà travaillées hors fenêtre. Relevé incrémental : seules les
+     * bougies nouvelles sont lues, donc 9 Ko par paire au lieu de 40.
+     */
+    const usees = await releverZones(plans, blocking, day, now);
+    if (usees.length) console.log("zones consommées :", usees.join(" · "));
 
     /**
      * L'ordre est préparé dès que le prix arrive sur une ligne, et c'est lui

@@ -29,12 +29,13 @@
 import { prisma } from "@/lib/prisma";
 import { pushAll } from "@/lib/push";
 import { ageMin, cotations, ligneLaPlusProche } from "@/lib/quotes";
-import { BLACKOUT_MS, COTATION_MAX_MIN, MARGE_TICKS, RESTE_MIN, afterMs, blocksFor, orderPrices, orderWindows, type Blocking, type PairPlan } from "@/lib/tradingPlan";
+import { BLACKOUT_MS, COTATION_MAX_MIN, MARGE_TICKS, RESTE_MIN, afterMs, blocksFor, consommee, ecarteeParLOuverture, orderPrices, orderWindows, type Blocking, type PairPlan } from "@/lib/tradingPlan";
 import { fmtPrice } from "@/lib/databento/format";
 import { noterEvenement } from "@/lib/planEvents";
 import { couleurDuNiveau, NOMS } from "@/lib/lineColors";
 import { couleursDesNiveaux } from "@/lib/planData";
-import { ecarteeParLOuverture, ouvertures } from "@/lib/sessionOpen";
+import { ouvertures } from "@/lib/sessionOpen";
+import { zonesTouchees } from "@/lib/zoneTouch";
 
 /**
  * Un tour : l'ordre est créé quand le prix arrive sur une ligne.
@@ -48,7 +49,7 @@ import { ecarteeParLOuverture, ouvertures } from "@/lib/sessionOpen";
  * Renvoie ce qui a été créé, pour le journal du serveur.
  */
 export async function posesAutomatiques(now: number, plans: PairPlan[], blocking: Blocking[], day: string, statut: "pending" | "proposed" = "pending"): Promise<string[]> {
-  const [q, duJour, ouv] = await Promise.all([cotations(), prisma.planOrder.findMany({ where: { day } }), ouvertures(day)]);
+  const [q, duJour, ouv, touchees] = await Promise.all([cotations(), prisma.planOrder.findMany({ where: { day } }), ouvertures(day), zonesTouchees(day)]);
   const poses: string[] = [];
 
   for (const c of q) {
@@ -79,6 +80,15 @@ export async function posesAutomatiques(now: number, plans: PairPlan[], blocking
      * Ouverture inconnue, rien n'est écarté : voir `sessionOpen`.
      */
     if (ecarteeParLOuverture(ouv[c.symbol]?.price, proche.niveau, p.tick)) continue;
+
+    /**
+     * Le prix a-t-il déjà travaillé cette zone hors fenêtre — la nuit, à une
+     * heure écartée, pendant une news ? Tant qu'il ne s'en est pas éloigné de
+     * 30 ticks, la zone est consommée : le mouvement a eu lieu sans que le
+     * plan puisse le prendre, et entrer après coup n'est pas ce que le
+     * backtest a compté.
+     */
+    if (consommee(touchees[c.symbol]?.[proche.niveau]?.awayTicks)) continue;
     /**
      * Une ligne déjà travaillée aujourd'hui, même annulée, ne se repose pas —
      * sauf si c'est une news qui a fait retirer l'ordre. Ce retrait-là est une
