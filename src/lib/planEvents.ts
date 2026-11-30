@@ -12,6 +12,7 @@
  * vaut un fil incomplet qu'un ordre non posé.
  */
 import { prisma } from "@/lib/prisma";
+import { debutDeSeance } from "@/lib/sessionOpen";
 
 export type GenreEvenement =
   /** Le prix est arrivé à portée d'une ligne. */
@@ -54,7 +55,20 @@ export async function noterEvenement(e: { day: string; symbol: string; kind: Gen
 
 /** Le fil d'une séance, le plus récent d'abord. */
 export async function evenementsDuJour(day: string): Promise<Evenement[]> {
-  const rows = await prisma.planEvent.findMany({ where: { day }, orderBy: { at: "desc" }, take: 60 });
+  /**
+   * Le jour de séance ne suffit pas à borner le fil.
+   *
+   * Un dimanche après-midi est déjà rattaché à la séance du lundi — c'est
+   * juste pour un calendrier de futures, le dimanche n'étant pas une séance.
+   * Mais tout ce qui s'y passe, essais du bot compris, ressortait le lendemain
+   * matin dans le fil. Le fil dit ce qui s'est passé DEPUIS L'OUVERTURE, donc
+   * depuis 17h Chicago, et rien d'avant.
+   */
+  const rows = await prisma.planEvent.findMany({
+    where: { day, at: { gte: new Date(debutDeSeance(day)) } },
+    orderBy: { at: "desc" },
+    take: 60,
+  });
   return rows.map((r) => ({ ...r, kind: r.kind as GenreEvenement }));
 }
 
