@@ -34,6 +34,7 @@ import { fmtPrice } from "@/lib/databento/format";
 import { noterEvenement } from "@/lib/planEvents";
 import { couleurDuNiveau, NOMS } from "@/lib/lineColors";
 import { couleursDesNiveaux } from "@/lib/planData";
+import { ecarteeParLOuverture, ouvertures } from "@/lib/sessionOpen";
 
 /**
  * Un tour : l'ordre est créé quand le prix arrive sur une ligne.
@@ -47,7 +48,7 @@ import { couleursDesNiveaux } from "@/lib/planData";
  * Renvoie ce qui a été créé, pour le journal du serveur.
  */
 export async function posesAutomatiques(now: number, plans: PairPlan[], blocking: Blocking[], day: string, statut: "pending" | "proposed" = "pending"): Promise<string[]> {
-  const [q, duJour] = await Promise.all([cotations(), prisma.planOrder.findMany({ where: { day } })]);
+  const [q, duJour, ouv] = await Promise.all([cotations(), prisma.planOrder.findMany({ where: { day } }), ouvertures(day)]);
   const poses: string[] = [];
 
   for (const c of q) {
@@ -67,6 +68,17 @@ export async function posesAutomatiques(now: number, plans: PairPlan[], blocking
 
     const proche = ligneLaPlusProche(c.price, p.levels, p.tick);
     if (!proche || Math.abs(proche.ticks) > MARGE_TICKS) continue;
+
+    /**
+     * La séance a-t-elle ouvert sur cette zone ? À moins de 15 ticks, elle ne
+     * se trade pas aujourd'hui : il n'y a pas eu d'approche, et le backtest ne
+     * compte pas ces entrées-là. C'était une case de la checklist, cochée à la
+     * main faute de pouvoir lire l'ouverture ; les bougies d'une minute de
+     * Yahoo la donnent.
+     *
+     * Ouverture inconnue, rien n'est écarté : voir `sessionOpen`.
+     */
+    if (ecarteeParLOuverture(ouv[c.symbol]?.price, proche.niveau, p.tick)) continue;
     /**
      * Une ligne déjà travaillée aujourd'hui, même annulée, ne se repose pas —
      * sauf si c'est une news qui a fait retirer l'ordre. Ce retrait-là est une

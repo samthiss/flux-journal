@@ -376,6 +376,28 @@ model TagOption {
  * Une ligne ici veut dire « ce niveau-là, c'est cette couleur », et elle prime
  * sur le tour de rôle. Pas de ligne : le tour de rôle s'applique.
  */
+/**
+ * Le prix auquel une paire a ouvert sa séance, à 17h Chicago.
+ *
+ * Sert à une règle du plan : une zone à moins de 15 ticks de l'ouverture ne se
+ * trade pas ce jour-là — la séance a commencé dessus, il n'y a pas eu
+ * d'approche, et le backtest ne compte pas ces entrées-là.
+ *
+ * Relevé une fois par séance et gardé : l'ouverture ne change plus, et
+ * redemander à Yahoo toutes les minutes pour la même valeur serait sans objet.
+ * Une ligne par paire et par jour de séance.
+ */
+model SessionOpen {
+  symbol String
+  /** Le jour de séance de Chicago, YYYY-MM-DD. */
+  day    String
+  price  Float
+  /** L'horodatage de la bougie retenue, pour pouvoir vérifier. */
+  at     DateTime
+
+  @@id([symbol, day])
+}
+
 model PlanLevelColor {
   symbol String
   /** Le niveau, tel que le plan de la paire le porte. */

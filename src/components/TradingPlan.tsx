@@ -29,6 +29,7 @@ import {
   RESTE_MIN,
 } from "@/lib/tradingPlan";
 import { TEINTES, NOMS, couleurDuNiveau, couleurSuivante, type Choisies, type Couleur } from "@/lib/lineColors";
+import { ECART_OUVERTURE_TICKS, ecarteeParLOuverture } from "@/lib/sessionOpen";
 import { setLevelColor, confirmPlanOrder, refusePlanOrder, addPlanOrder, closePlanOrder, fillPlanOrder, markPlanOrderPulled, removePlanOrder, resendPlanOrder, setPushPrefs, unfillPlanOrder } from "@/lib/actions/planOrders";
 import { addPushDevice, pushPublicKey, removePushDevice, sendTestPush } from "@/lib/actions/reminders";
 
@@ -180,6 +181,7 @@ export default function TradingPlan({
   quotes,
   fil,
   couleurs,
+  ouvertures,
   prefs,
   pushInfo,
 }: {
@@ -202,6 +204,14 @@ export default function TradingPlan({
    * est le sien plutôt que de redessiner ses niveaux.
    */
   couleurs: Record<string, Choisies>;
+  /**
+   * Le prix d'ouverture de 17h par paire, quand il a pu être relevé.
+   *
+   * Une zone à moins de 15 ticks de l'ouverture est écartée pour la journée :
+   * la séance a commencé dessus, il n'y a pas eu d'approche. Absent pour une
+   * paire dont l'ouverture n'a pas été lue — rien n'est alors écarté.
+   */
+  ouvertures: Record<string, number>;
   prefs: Prefs;
   /** What the server holds: the devices signed up, and the last reminders sent. */
   pushInfo: { devices: number; recent: { key: string; at: string }[] };
@@ -1100,6 +1110,9 @@ export default function TradingPlan({
                           </div>
                           {p.levels.map((L) => {
                             const o = orderPrices(p, L);
+                            // La séance a ouvert dessus : écartée pour la
+                            // journée, et la pose automatique l'ignore déjà.
+                            const ecartee = ecarteeParLOuverture(ouvertures[p.symbol], L, p.tick);
                             const zone = (side: "Long" | "Short") => {
                               const q = side === "Long" ? o.buy : o.sell;
                               const has = hasOrder(p.symbol, L, side);
@@ -1135,7 +1148,11 @@ export default function TradingPlan({
                               );
                             };
                             return (
-                              <div key={L} style={{ display: "grid", gridTemplateColumns: "10px 84px minmax(0, 1fr) 12px minmax(0, 1fr)", gap: 8, alignItems: "center", padding: "2px 0" }}>
+                              <div
+                                key={L}
+                                title={ecartee ? `Séance ouverte à moins de ${ECART_OUVERTURE_TICKS} ticks de cette zone : écartée aujourd'hui.` : undefined}
+                                style={{ display: "grid", gridTemplateColumns: "10px 84px minmax(0, 1fr) 12px minmax(0, 1fr)", gap: 8, alignItems: "center", padding: "2px 0", opacity: ecartee ? 0.4 : 1 }}
+                              >
                                 {/*
                                   La couleur du trait à tracer sur la chart pour
                                   ce niveau. Ici et pas sur l'ordre : un ordre
@@ -1159,7 +1176,7 @@ export default function TradingPlan({
                                     </button>
                                   );
                                 })()}
-                                <span style={{ color: TXT, fontWeight: 700 }}>{px(L, p.symbol)}</span>
+                                <span style={{ color: TXT, fontWeight: 700, textDecoration: ecartee ? "line-through" : undefined }}>{px(L, p.symbol)}</span>
                                 {zone("Long")}
                                 <span />
                                 {zone("Short")}
@@ -1171,7 +1188,12 @@ export default function TradingPlan({
                             {p.offset >= 0 ? `${p.offset} tick avant la` : `${-p.offset} ticks au-delà de la`} zone · 2 lots, TP1 sur 1 lot, runner en trailing.{" "}
                             <span style={{ color: ORANGE }}>Clique un prix d&apos;achat ou de vente pour créer l&apos;ordre.</span>{" "}
                             Le trait à gauche dit de quelle couleur tracer la zone dans VolFix : le bot pose l&apos;ordre dessus, au pixel près.{" "}
-                            Clique-le pour changer de couleur si la tienne est déjà d&apos;une autre.
+                            Clique-le pour changer de couleur si la tienne est déjà d&apos;une autre.{" "}
+                            {ouvertures[p.symbol] !== undefined ? (
+                              <>Séance ouverte à {px(ouvertures[p.symbol], p.symbol)} : les zones barrées sont à moins de {ECART_OUVERTURE_TICKS} ticks de l&apos;ouverture, donc écartées aujourd&apos;hui.</>
+                            ) : (
+                              <span style={{ color: ORANGE }}>Ouverture de 17h pas encore relevée : aucune zone n&apos;est écartée pour l&apos;instant.</span>
+                            )}
                           </div>
                         </div>
                       )}

@@ -8,6 +8,7 @@ import { afterMs, orderWindows, windowEndReason, dayKey, type Blocking } from "@
 import { sessionDate } from "@/lib/databento/clock";
 import { fmtPrice } from "@/lib/databento/format";
 import { COTATION_PERIMEE_MIN, ageMin, cotations, ligneLaPlusProche, releverCotations } from "@/lib/quotes";
+import { releverOuvertures } from "@/lib/sessionOpen";
 import { nettoyerPropositions, posesAutomatiques, retirerPourNews } from "@/lib/autoOrders";
 import { demanderLesSorties } from "@/lib/botOrders";
 import { noterEvenement, purgerVieuxEvenements } from "@/lib/planEvents";
@@ -110,6 +111,18 @@ export async function remindersTick(now = Date.now()) {
     if (h >= 1 && h <= 15 && new Date(now).getUTCMinutes() % COTATIONS_TOUTES_LES_MIN === 0) await releverCotations(pairs);
 
     const day = dayKey(sessionDate(now));
+
+    /**
+     * L'ouverture de 17h, une fois par séance et par paire. Elle décide des
+     * zones écartées : une zone à moins de 15 ticks de l'ouverture ne se trade
+     * pas ce jour-là, faute d'approche.
+     *
+     * Relevée ici plutôt qu'à l'ouverture même, parce que rien ne tourne à
+     * 17h : le premier passage de rappel qui suit la relève, et elle ne bouge
+     * plus. Ce qui est déjà en base n'est jamais redemandé.
+     */
+    const ouvertes = await releverOuvertures(pairs, day, now);
+    if (ouvertes.length) console.log("ouvertures relevées :", ouvertes.join(" · "));
 
     /**
      * L'ordre est préparé dès que le prix arrive sur une ligne, et c'est lui
