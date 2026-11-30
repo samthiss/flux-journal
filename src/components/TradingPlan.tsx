@@ -329,86 +329,131 @@ export default function TradingPlan({
    * ensuite. Une ligne qui ne dit rien d'actionnable doit se lire vite et se
    * sauter des yeux.
    */
-  type Statut = { p: PairPlan; rang: number; prix: string; verdict: React.ReactNode; couleur: string };
+  type Statut = {
+    p: PairPlan;
+    /** L'urgence : 0 ce qui bouge, 5 ce dont il n'y a rien à tirer. */
+    rang: number;
+    /** La zone la plus proche, écrite, et la distance en ticks. */
+    zone: string;
+    ticks: number;
+    /** « 7/30 ticks » quand la zone attend son réarmement. */
+    attente: string | null;
+    /** « posé 106.46875 » quand un ordre vit déjà. */
+    ordre: string | null;
+    /** Pourquoi il n'y a rien à en tirer, le cas échéant. */
+    dormant: string | null;
+  };
   const statuts: Statut[] = pairs.map((p) => {
     const q = quotes[p.symbol];
     const siens = orders.filter((o) => o.day === day && o.symbol === p.symbol);
     const fini = siens.find((o) => o.status === "filled" || o.status === "closed");
     const vivant = siens.find((o) => o.status === "pending" || o.status === "proposed");
-    const prix = q ? `${px(q.price, p.symbol)}${q.perimee ? ` (il y a ${depuis(q.age)})` : ""}` : "pas de prix";
+    const vide = { p, zone: "", ticks: 0, attente: null, ordre: null, dormant: null };
 
-    if (fini) return { p, rang: 4, prix, verdict: <>a déjà tradé aujourd&apos;hui — fini pour la journée</>, couleur: DIM };
     if (vivant)
-      return {
-        p,
-        rang: 0,
-        prix,
-        verdict: <>ordre {vivant.status === "proposed" ? "préparé, à confirmer" : "posé"} sur {px(vivant.level, p.symbol)}</>,
-        couleur: vivant.status === "proposed" ? ORANGE : GAIN,
-      };
-    if (!q) return { p, rang: 5, prix, verdict: <>aucune cotation</>, couleur: ORANGE };
+      return { ...vide, rang: 0, zone: px(vivant.level, p.symbol), ordre: `${vivant.status === "proposed" ? "préparé" : "posé"} ${px(vivant.level, p.symbol)}` };
+    if (fini) return { ...vide, rang: 4, dormant: "a déjà tradé aujourd'hui" };
+    if (!q) return { ...vide, rang: 5, dormant: "aucune cotation" };
 
-    // La zone la plus proche décide de ce qu'on raconte : c'est la seule qui
-    // puisse donner un ordre dans les heures qui viennent.
+    // La zone la plus proche décide : c'est la seule qui puisse donner un
+    // ordre dans les heures qui viennent.
     const L = q.niveau;
-    const dist = Math.abs(q.ticks);
-    const ecartee = ecarteeParLOuverture(ouvertures[p.symbol], L, p.tick);
-    const usee = touchees[p.symbol]?.[String(L)];
-    const enAttente = !ecartee && consommee(usee?.ecart);
     const zone = px(L, p.symbol);
+    const ticks = Math.abs(q.ticks);
+    const usee = touchees[p.symbol]?.[String(L)];
 
-    if (ecartee)
-      return {
-        p,
-        rang: 3,
-        prix,
-        verdict: (
-          <>
-            marché ouvert à moins de {ECART_OUVERTURE_TICKS} ticks de {zone} — <span style={{ color: LOSS }}>écartée pour aujourd&apos;hui</span>
-          </>
-        ),
-        couleur: DIM,
-      };
-    if (enAttente)
-      return {
-        p,
-        rang: 1,
-        prix,
-        verdict: (
-          <>
-            {zone} touchée hors fenêtre — <span style={{ color: ORANGE }}>en attente, {Math.round(usee!.ecart)}/{REARME_TICKS} ticks</span>
-          </>
-        ),
-        couleur: ORANGE,
-      };
-    if (q.perimee) return { p, rang: 4, prix, verdict: <>à {dist} ticks de {zone}, sur un prix qui ne bouge plus</>, couleur: DIM };
-    if (dist <= MARGE_TICKS)
-      return {
-        p,
-        rang: 0,
-        prix,
-        verdict: (
-          <>
-            à {dist} ticks de {zone} — <span style={{ color: GAIN, fontWeight: 700 }}>ordre imminent</span>
-          </>
-        ),
-        couleur: GAIN,
-      };
-    if (dist <= p.sl) return { p, rang: 1, prix, verdict: <>à {dist} ticks de {zone} — à portée</>, couleur: TXT };
-    return { p, rang: 2, prix, verdict: <>à {dist} ticks de {zone}</>, couleur: "#A8A8A8" };
+    if (ecarteeParLOuverture(ouvertures[p.symbol], L, p.tick)) return { ...vide, rang: 3, zone, ticks };
+    if (consommee(usee?.ecart)) return { ...vide, rang: 1, zone, ticks, attente: `${Math.round(usee!.ecart)}/${REARME_TICKS} ticks` };
+    if (q.perimee) return { ...vide, rang: 4, zone, ticks, dormant: `prix figé, à ${ticks} ticks de ${zone}` };
+    if (ticks <= p.sl) return { ...vide, rang: ticks <= MARGE_TICKS ? 0 : 1, zone, ticks };
+    return { ...vide, rang: 2, zone, ticks };
   });
   statuts.sort((a, b) => a.rang - b.rang || a.p.symbol.localeCompare(b.p.symbol));
 
-  /** Le statut par paire, tel qu'il s'affiche. */
+  /**
+   * Le résumé, par CE QUI SE PASSE plutôt que par paire.
+   *
+   * Une ligne par paire se lisait en huit fois ; groupé, le trader voit d'un
+   * coup ce qui est jouable, ce qui est mort pour la journée et ce qui attend.
+   * Les news sont là aussi, en une ligne : elles décident des heures, et aller
+   * les chercher en bas de page cassait la lecture.
+   */
+  const rubriques: { titre: string; couleur: string; corps: React.ReactNode }[] = [];
+
+  const newsDuJour = blocking.filter((b) => inHours(b.at) && pairsHit(b.currency).length);
+  if (newsDuJour.length)
+    rubriques.push({
+      titre: "NEWS",
+      couleur: LOSS,
+      corps: (
+        <>
+          {newsDuJour.map((b, i) => (
+            <span key={`${b.at}${b.title}`}>
+              {i ? <br /> : null}
+              {ctClock(b.at)} CT · {berClock(b.at)} BER — {b.title} : pas d&apos;ordre{" "}
+              <span style={{ color: TXT, fontWeight: 700 }}>{pairsHit(b.currency).length === pairs.length ? "toutes tes paires" : pairsHit(b.currency).join(", ")}</span> de{" "}
+              {ctClock(b.at - BLACKOUT_MS)} à {ctClock(b.at + afterMs(b))} CT{isBigRelease(b.title) ? " (30 min après)" : ""}
+            </span>
+          ))}
+        </>
+      ),
+    });
+
+  const par = (rang: number) => statuts.filter((s) => s.rang === rang);
+
+  const enCours = par(0).filter((s) => s.ordre);
+  if (enCours.length)
+    rubriques.push({
+      titre: "ORDRES",
+      couleur: GAIN,
+      corps: <>{enCours.map((s) => `${s.p.symbol} ${s.ordre}`).join(" · ")}</>,
+    });
+
+  const chaud = [...par(0).filter((s) => !s.ordre), ...par(1).filter((s) => !s.attente)];
+  if (chaud.length)
+    rubriques.push({
+      titre: "OPPORTUNITÉS",
+      couleur: GAIN,
+      corps: <>{chaud.map((s) => `${s.p.symbol} (à ${s.ticks} ticks de ${s.zone})`).join(" · ")}</>,
+    });
+
+  const attente = par(1).filter((s) => s.attente);
+  if (attente.length)
+    rubriques.push({
+      titre: "TOUCHÉES LA NUIT · EN ATTENTE DE RÉARMEMENT",
+      couleur: ORANGE,
+      corps: <>{attente.map((s) => `${s.p.symbol} ${s.zone} (${s.attente})`).join(" · ")}</>,
+    });
+
+  const skip = par(3);
+  if (skip.length)
+    rubriques.push({
+      titre: `MARCHÉ OUVERT À MOINS DE ${ECART_OUVERTURE_TICKS} TICKS · SKIP AUJOURD'HUI`,
+      couleur: DIM,
+      corps: <>{skip.map((s) => `${s.p.symbol} ${s.zone}`).join(" · ")}</>,
+    });
+
+  const loin = par(2);
+  if (loin.length) rubriques.push({ titre: "LOIN", couleur: DIM, corps: <>{loin.map((s) => `${s.p.symbol} (${s.ticks} ticks)`).join(" · ")}</> });
+
+  const dormants = [...par(4), ...par(5)];
+  if (dormants.length)
+    rubriques.push({
+      titre: "RIEN À EN TIRER",
+      couleur: DIM,
+      corps: <>{dormants.map((s) => `${s.p.symbol} : ${s.dormant}`).join(" · ")}</>,
+    });
+
+  /** Le résumé rendu, pour les deux mises en page. */
   const listeStatuts = (compact: boolean) => (
-    <div style={{ display: "flex", flexDirection: "column", gap: compact ? 3 : 4 }}>
-      {statuts.map((s) => (
-        <div key={s.p.symbol} style={{ display: "flex", gap: 8, alignItems: "baseline", color: s.couleur }}>
-          <span style={{ color: TXT, fontWeight: 700, minWidth: 30 }}>{s.p.symbol}</span>
-          <span style={{ color: TXT, minWidth: compact ? 0 : 84 }}>{s.prix}</span>
-          <span style={{ flex: 1 }}>{s.verdict}</span>
+    <div style={{ display: "flex", flexDirection: "column", gap: compact ? 6 : 7 }}>
+      {rubriques.map((r) => (
+        <div key={r.titre}>
+          <div style={{ color: r.couleur, fontSize: 10.5, fontWeight: 700, letterSpacing: 0.3 }}>{r.titre}</div>
+          <div style={{ color: "#F0F0F0" }}>{r.corps}</div>
         </div>
       ))}
+      {!rubriques.length && <span style={{ color: DIM }}>Rien à signaler : aucune news, aucune paire à portée.</span>}
     </div>
   );
 
