@@ -375,29 +375,12 @@ export default function TradingPlan({
    *
    * Une ligne par paire se lisait en huit fois ; groupé, le trader voit d'un
    * coup ce qui est jouable, ce qui est mort pour la journée et ce qui attend.
-   * Les news sont là aussi, en une ligne : elles décident des heures, et aller
-   * les chercher en bas de page cassait la lecture.
+   *
+   * Pas de news ici : elles ont leur panneau, et les fenêtres d'ordres les
+   * ont déjà retirées — une paire sous blackout n'apparaît pas en
+   * opportunité. Les redire doublait l'information sans rien ajouter.
    */
   const rubriques: { titre: string; couleur: string; corps: React.ReactNode }[] = [];
-
-  const newsDuJour = blocking.filter((b) => inHours(b.at) && pairsHit(b.currency).length);
-  if (newsDuJour.length)
-    rubriques.push({
-      titre: "NEWS",
-      couleur: LOSS,
-      corps: (
-        <>
-          {newsDuJour.map((b, i) => (
-            <span key={`${b.at}${b.title}`}>
-              {i ? <br /> : null}
-              {ctClock(b.at)} CT · {berClock(b.at)} BER — {b.title} : pas d&apos;ordre{" "}
-              <span style={{ color: TXT, fontWeight: 700 }}>{pairsHit(b.currency).length === pairs.length ? "toutes tes paires" : pairsHit(b.currency).join(", ")}</span> de{" "}
-              {ctClock(b.at - BLACKOUT_MS)} à {ctClock(b.at + afterMs(b))} CT{isBigRelease(b.title) ? " (30 min après)" : ""}
-            </span>
-          ))}
-        </>
-      ),
-    });
 
   const par = (rang: number) => statuts.filter((s) => s.rang === rang);
 
