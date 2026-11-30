@@ -1585,6 +1585,14 @@ Les zones barrées le sont pour la journée.{" "}
                   <div style={{ padding: "0 12px 12px", display: "flex", flexDirection: "column", gap: 8 }}>
                     {p.levels.map((L) => {
                       const o = orderPrices(p, L);
+                      // Les mêmes deux états que dans le tableau large : écartée
+                      // pour la journée par l'ouverture, ou en attente d'un
+                      // éloignement. Les montrer ici aussi, parce que c'est ce
+                      // rendu-là qu'on lit sur le téléphone.
+                      const ecartee = ecarteeParLOuverture(ouvertures[p.symbol], L, p.tick);
+                      const usee = touchees[p.symbol]?.[String(L)];
+                      const enAttente = !ecartee && consommee(usee?.ecart);
+                      const couleurZone = couleurDuNiveau(p.levels, L, couleurs[p.symbol]);
                       const card = (side: "Long" | "Short") => {
                         const q = side === "Long" ? o.buy : o.sell;
                         const has = hasOrder(p.symbol, L, side);
@@ -1623,8 +1631,15 @@ Les zones barrées le sont pour la journée.{" "}
                         );
                       };
                       return (
-                        <div key={L}>
-                          <div style={{ fontSize: 11, color: TXT, fontWeight: 700, marginBottom: 4 }}>NIVEAU {px(L, p.symbol)}</div>
+                        <div key={L} style={{ opacity: ecartee ? 0.4 : enAttente ? 0.75 : 1 }}>
+                          <div style={{ fontSize: 11, color: TXT, fontWeight: 700, marginBottom: 4, display: "flex", alignItems: "center", gap: 6 }}>
+                            <span style={{ width: 18, height: 3, background: TEINTES[couleurZone], flexShrink: 0 }} />
+                            <span style={{ textDecoration: ecartee ? "line-through" : undefined }}>ZONE {px(L, p.symbol)}</span>
+                            {ecartee && <span style={{ color: DIM, fontWeight: 400, fontSize: 10 }}>ouverture</span>}
+                            {enAttente && (
+                              <span style={{ color: ORANGE, fontWeight: 400, fontSize: 10 }}>⏸ {Math.round(usee!.ecart)}/{REARME_TICKS}</span>
+                            )}
+                          </div>
                           <div style={{ display: "flex", gap: 6 }}>
                             {card("Long")}
                             {card("Short")}
@@ -1633,7 +1648,8 @@ Les zones barrées le sont pour la journée.{" "}
                       );
                     })}
                     <div style={{ color: DIM, fontSize: 10.5, lineHeight: 1.5 }}>
-                      Achat si le prix descend sur la zone, vente s&apos;il monte dessus · entrée {p.offset >= 0 ? `${p.offset} tick avant la` : `${-p.offset} ticks au-delà de la`} zone.
+                      Achat si le prix descend sur la zone, vente s&apos;il monte dessus · entrée {p.offset >= 0 ? `${p.offset} tick avant la` : `${-p.offset} ticks au-delà de la`} zone.{" "}
+                      Le trait donne la couleur à tracer dans VolFix. Barrée : écartée pour la journée, la séance a ouvert dessus. ⏸ : touchée hors fenêtre, en attente de {REARME_TICKS} ticks d&apos;éloignement.
                     </div>
                   </div>
                 )}
