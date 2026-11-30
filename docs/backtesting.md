@@ -61,6 +61,25 @@ Toutes les distances sont en **ticks** : 1 tick = une ligne du DOM, comme sur Vo
   après 16h Chicago), ce que le plan dit déjà.
 - **Une news ne fait pas sortir d'une position.** Mesuré, voir §5.
 
+**Ce qu'elle a appris à voir toute seule (30.11.2026)** — deux règles du plan
+qui étaient des cases de checklist, cochées à la main :
+
+- **Zone à moins de 15 ticks de l'ouverture de 17h : écartée pour la journée.**
+  La séance a commencé dessus, il n'y a pas eu d'approche.
+- **Zone touchée hors fenêtre — la nuit, une heure écartée, une news : en
+  attente jusqu'à 30 ticks d'éloignement.** Le mouvement a eu lieu là où le
+  plan ne pouvait pas le prendre. Les passages DANS une fenêtre ne comptent
+  pas : un ordre y aurait été rempli.
+
+Les deux se lisent dans les bougies d'une minute de Yahoo, qui remontent à
+cinq jours. La pose automatique les respecte, et le plan les affiche —
+barrée pour la première, `⏸ 7/30` pour la seconde. **Rien de relevé, rien
+d'écarté** : rater une exclusion ne pose qu'un ordre que le trader voit,
+l'inventer ferait manquer un trade sans que rien ne le dise.
+
+La checklist a disparu de la page : cinq de ses huit cases demandaient de
+vérifier ce qui précède, ou ce que les fenêtres d'ordres imposent déjà.
+
 ## 3. Les paires
 
 | Paire | Niveaux | SL | TP1 = trailing | TP2 | Ordres | Risque (2 lots) |
