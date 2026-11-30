@@ -316,55 +316,101 @@ export default function TradingPlan({
   const inHours = (t: number) => t >= hourAt(first) - BLACKOUT_MS && t <= hourAt(last) + BLACKOUT_MS;
 
   // ---- Summary, worked out from the rules and the day's releases ----
-  const summary: React.ReactNode[] = [];
-  const dayBlocks = blocking.filter((b) => inHours(b.at));
-  if (dayBlocks.length === 0) summary.push(<span key="n">Pas de news 3★ pendant tes heures d&apos;ordres aujourd&apos;hui. </span>);
-  for (const b of dayBlocks)
-    summary.push(
-      <span key={`${b.at}${b.title}`}>
-        <span style={{ color: ORANGE, fontWeight: 700 }}>
-          {b.currency} {b.title} à {ctClock(b.at)} CT ({berClock(b.at)} Berlin)
-        </span>{" "}
-        : <span style={{ color: LOSS, fontWeight: 700 }}>pas d&apos;ordre {pairsHit(b.currency).length === pairs.length ? "toutes tes paires" : pairsHit(b.currency).join(" · ")}</span> de {ctClock(b.at - BLACKOUT_MS)} à {ctClock(b.at + afterMs(b))} CT{isBigRelease(b.title) ? " (YOY : 30 MIN APRÈS)" : ""}.{" "}
-      </span>
-    );
-  const shaped = pairs.filter((p) => p.exclude.length);
-  if (shaped.length)
-    summary.push(
-      <span key="h">
-        {shaped
-          .map((p) => {
-            const w = windows[p.symbol] ?? [];
-            return `${p.symbol} : ${w.length ? w.map(([a, b]) => `${ctClock(a)}–${ctClock(b)}`).join(", ") : "pas d'ordre"}`;
-          })
-          .join(" · ")}{" "}
-        (CT). Les autres : {hh(first)}–{hh(last)} CT.
-      </span>
-    );
-
   /**
-   * Les lignes à portée, nommées dans le résumé.
+   * L'état de chaque paire, en une ligne : où est le marché, et ce que le plan
+   * en fait aujourd'hui.
    *
-   * Le prix est différé d'une dizaine de minutes, ce que la phrase dit : il
-   * sert à savoir où chercher, pas à savoir si un ordre est rempli.
+   * Remplace l'ancien résumé, qui redisait les news — déjà listées dans leur
+   * propre panneau — et rappelait au trader de vérifier à la main des choses
+   * que l'appli sait lire depuis qu'elle dépouille les bougies d'une minute :
+   * l'ouverture de 17h et les zones touchées hors fenêtre.
+   *
+   * L'ordre est celui de l'urgence : ce qui est à portée d'abord, le reste
+   * ensuite. Une ligne qui ne dit rien d'actionnable doit se lire vite et se
+   * sauter des yeux.
    */
-  const aPortee = pairs
-    .map((p) => ({ p, q: quotes[p.symbol] }))
-    .filter((x): x is { p: PairPlan; q: NonNullable<typeof x.q> } => !!x.q && !x.q.perimee && Math.abs(x.q.ticks) <= x.p.sl)
-    .sort((x, y) => Math.abs(x.q.ticks) - Math.abs(y.q.ticks));
-  if (aPortee.length)
-    summary.push(
-      <span key="px">
-        <span style={{ color: GAIN, fontWeight: 700 }}>À portée</span> :{" "}
-        {aPortee.map((x, i) => (
-          <span key={x.p.symbol}>
-            {i ? " · " : ""}
-            <span style={{ color: TXT, fontWeight: 700 }}>{x.p.symbol}</span> {x.q.ticks > 0 ? "vente" : "achat"} {px(x.q.niveau, x.p.symbol)} (à {Math.abs(x.q.ticks)} ticks)
-          </span>
-        ))}
-        .{" "}
-      </span>
-    );
+  type Statut = { p: PairPlan; rang: number; prix: string; verdict: React.ReactNode; couleur: string };
+  const statuts: Statut[] = pairs.map((p) => {
+    const q = quotes[p.symbol];
+    const siens = orders.filter((o) => o.day === day && o.symbol === p.symbol);
+    const fini = siens.find((o) => o.status === "filled" || o.status === "closed");
+    const vivant = siens.find((o) => o.status === "pending" || o.status === "proposed");
+    const prix = q ? `${px(q.price, p.symbol)}${q.perimee ? ` (il y a ${depuis(q.age)})` : ""}` : "pas de prix";
+
+    if (fini) return { p, rang: 4, prix, verdict: <>a déjà tradé aujourd&apos;hui — fini pour la journée</>, couleur: DIM };
+    if (vivant)
+      return {
+        p,
+        rang: 0,
+        prix,
+        verdict: <>ordre {vivant.status === "proposed" ? "préparé, à confirmer" : "posé"} sur {px(vivant.level, p.symbol)}</>,
+        couleur: vivant.status === "proposed" ? ORANGE : GAIN,
+      };
+    if (!q) return { p, rang: 5, prix, verdict: <>aucune cotation</>, couleur: ORANGE };
+
+    // La zone la plus proche décide de ce qu'on raconte : c'est la seule qui
+    // puisse donner un ordre dans les heures qui viennent.
+    const L = q.niveau;
+    const dist = Math.abs(q.ticks);
+    const ecartee = ecarteeParLOuverture(ouvertures[p.symbol], L, p.tick);
+    const usee = touchees[p.symbol]?.[String(L)];
+    const enAttente = !ecartee && consommee(usee?.ecart);
+    const zone = px(L, p.symbol);
+
+    if (ecartee)
+      return {
+        p,
+        rang: 3,
+        prix,
+        verdict: (
+          <>
+            marché ouvert à moins de {ECART_OUVERTURE_TICKS} ticks de {zone} — <span style={{ color: LOSS }}>écartée pour aujourd&apos;hui</span>
+          </>
+        ),
+        couleur: DIM,
+      };
+    if (enAttente)
+      return {
+        p,
+        rang: 1,
+        prix,
+        verdict: (
+          <>
+            {zone} touchée hors fenêtre — <span style={{ color: ORANGE }}>en attente, {Math.round(usee!.ecart)}/{REARME_TICKS} ticks</span>
+          </>
+        ),
+        couleur: ORANGE,
+      };
+    if (q.perimee) return { p, rang: 4, prix, verdict: <>à {dist} ticks de {zone}, sur un prix qui ne bouge plus</>, couleur: DIM };
+    if (dist <= MARGE_TICKS)
+      return {
+        p,
+        rang: 0,
+        prix,
+        verdict: (
+          <>
+            à {dist} ticks de {zone} — <span style={{ color: GAIN, fontWeight: 700 }}>ordre imminent</span>
+          </>
+        ),
+        couleur: GAIN,
+      };
+    if (dist <= p.sl) return { p, rang: 1, prix, verdict: <>à {dist} ticks de {zone} — à portée</>, couleur: TXT };
+    return { p, rang: 2, prix, verdict: <>à {dist} ticks de {zone}</>, couleur: "#A8A8A8" };
+  });
+  statuts.sort((a, b) => a.rang - b.rang || a.p.symbol.localeCompare(b.p.symbol));
+
+  /** Le statut par paire, tel qu'il s'affiche. */
+  const listeStatuts = (compact: boolean) => (
+    <div style={{ display: "flex", flexDirection: "column", gap: compact ? 3 : 4 }}>
+      {statuts.map((s) => (
+        <div key={s.p.symbol} style={{ display: "flex", gap: 8, alignItems: "baseline", color: s.couleur }}>
+          <span style={{ color: TXT, fontWeight: 700, minWidth: 30 }}>{s.p.symbol}</span>
+          <span style={{ color: TXT, minWidth: compact ? 0 : 84 }}>{s.prix}</span>
+          <span style={{ flex: 1 }}>{s.verdict}</span>
+        </div>
+      ))}
+    </div>
+  );
 
   // ---- Device and prefs ----
   const sup = useSyncExternalStore(noop, support, () => "server" as Support);
@@ -917,11 +963,7 @@ export default function TradingPlan({
       {/* Le résumé et le fil côte à côte : l'un dit la journée, l'autre ce qui s'y est passé. */}
       <div className="term-cols" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 8, alignItems: "start" }}>
         <Panel title="◆ RÉSUMÉ DU JOUR" right="PRIX DIFFÉRÉ ~10 MIN" style={{ borderColor: "#4A3410" }}>
-          <div style={{ padding: "10px 12px", lineHeight: 1.65, fontSize: 13, color: "#F0F0F0" }}>
-            {summary}
-            <br />
-            <span style={{ color: ORANGE }}>À faire toi-même :</span> le prix différé dit où est le marché, pas le chemin qu&apos;il a pris. L&apos;appli ne voit donc ni les zones touchées cette nuit, ni l&apos;approche de 15 ticks depuis 17h, ni une zone traversée. Vérifie-les sur ton graphique avant de poser tes ordres (checklist à droite).
-          </div>
+          <div style={{ padding: "10px 12px", lineHeight: 1.6, fontSize: 12.5, color: "#F0F0F0" }}>{listeStatuts(false)}</div>
         </Panel>
         <Panel title="FIL DE LA SÉANCE" right={filVu.length ? `${filVu.length} ÉVÉNEMENT${filVu.length > 1 ? "S" : ""}` : "RIEN ENCORE"} style={{ borderColor: "#4A3410" }}>
           {panneauFil}
@@ -1528,14 +1570,7 @@ Les zones barrées le sont pour la journée.{" "}
             >
               {summaryOpen ? "▾" : "▸"} ◆ RÉSUMÉ DU JOUR
             </button>
-            <div style={{ padding: "10px 12px", fontSize: 12.5, lineHeight: 1.6, color: "#F0F0F0" }}>
-              {summary}
-              {summaryOpen && (
-                <div style={{ marginTop: 6 }}>
-                  <span style={{ color: ORANGE }}>À faire toi-même :</span> sans flux de prix, l&apos;appli ne voit pas quelles zones ont été touchées cette nuit ni l&apos;approche depuis 17h. Vérifie-les sur ton graphique avant de poser tes ordres (checklist dans JOUR).
-                </div>
-              )}
-            </div>
+            {summaryOpen && <div style={{ padding: "10px 12px", fontSize: 12, lineHeight: 1.6, color: "#F0F0F0" }}>{listeStatuts(true)}</div>}
           </section>
 
           <MobileHead title="PAIRES" right="TOUCHE UN PRIX = ORDRE" />
