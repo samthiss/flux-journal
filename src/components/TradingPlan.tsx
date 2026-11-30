@@ -594,11 +594,15 @@ export default function TradingPlan({
     const siens = orders.filter((o) => o.day === day && o.symbol === p.symbol);
     const fini = siens.some((o) => o.status === "filled" || o.status === "closed");
     const deja = siens.some((o) => Math.abs(o.level - q.niveau) < p.tick / 2);
+    // Et rien non plus sur une zone que les règles du jour ont écartée :
+    // proposer de poser là contredirait le plan que la page applique.
+    const hors =
+      ecarteeParLOuverture(ouvertures[p.symbol], q.niveau, p.tick) || consommee(touchees[p.symbol]?.[String(q.niveau)]?.ecart);
     const side: "Long" | "Short" = q.ticks > 0 ? "Short" : "Long";
     return {
       texte: `${px(q.price, p.symbol)} · ${ecart} · il y a ${depuis(q.age)}`,
       couleur: Math.abs(q.ticks) <= p.sl ? GAIN : "#A8A8A8",
-      poser: fini || deja ? null : { niveau: q.niveau, side, libelle: `PLACER ${side === "Long" ? "L'ACHAT" : "LA VENTE"} ${px(q.niveau, p.symbol)}` },
+      poser: fini || deja || hors ? null : { niveau: q.niveau, side, libelle: `PLACER ${side === "Long" ? "L'ACHAT" : "LA VENTE"} ${px(q.niveau, p.symbol)}` },
     };
   };
 

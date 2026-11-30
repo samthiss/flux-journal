@@ -4,12 +4,12 @@ import { newsCurrencies } from "@/lib/contracts";
 import { pushOnce } from "@/lib/push";
 import { exitAt } from "@/lib/exitTime";
 import { loadPairPlans, pushPrefs } from "@/lib/planData";
-import { afterMs, orderWindows, windowEndReason, dayKey, type Blocking } from "@/lib/tradingPlan";
+import { afterMs, consommee, ecarteeParLOuverture, orderWindows, windowEndReason, dayKey, type Blocking } from "@/lib/tradingPlan";
 import { sessionDate } from "@/lib/databento/clock";
 import { fmtPrice } from "@/lib/databento/format";
 import { COTATION_PERIMEE_MIN, ageMin, cotations, ligneLaPlusProche, releverCotations } from "@/lib/quotes";
-import { releverOuvertures } from "@/lib/sessionOpen";
-import { releverZones } from "@/lib/zoneTouch";
+import { ouvertures, releverOuvertures } from "@/lib/sessionOpen";
+import { releverZones, zonesTouchees } from "@/lib/zoneTouch";
 import { nettoyerPropositions, posesAutomatiques, retirerPourNews } from "@/lib/autoOrders";
 import { demanderLesSorties } from "@/lib/botOrders";
 import { noterEvenement, purgerVieuxEvenements } from "@/lib/planEvents";
@@ -157,7 +157,12 @@ export async function remindersTick(now = Date.now()) {
     const sorties = await demanderLesSorties(now);
     if (sorties.length) console.log("sorties demandées :", sorties.join(" · "));
 
-    const [q, duJour] = await Promise.all([cotations(), prisma.planOrder.findMany({ where: { day } })]);
+    const [q, duJour, ouv, touch] = await Promise.all([
+      cotations(),
+      prisma.planOrder.findMany({ where: { day } }),
+      ouvertures(day),
+      zonesTouchees(day),
+    ]);
     for (const c of q) {
       const p = plans.find((x) => x.symbol === c.symbol);
       if (!p) continue;
@@ -170,6 +175,17 @@ export async function remindersTick(now = Date.now()) {
       const proche = ligneLaPlusProche(c.price, p.levels, p.tick);
       if (!proche || Math.abs(proche.ticks) > p.sl) continue;
       if (duJour.some((o) => o.symbol === c.symbol && Math.abs(o.level - proche.niveau) < p.tick / 2)) continue;
+
+      /**
+       * Les deux règles qui écartent la zone valent aussi pour l'alerte.
+       *
+       * Prévenir « 3 ticks de la zone » sur une zone que le plan ne prendra
+       * pas est pire que se taire : ça réveille le trader pour rien, et ça
+       * finit par rendre toutes les alertes suspectes.
+       */
+      if (ecarteeParLOuverture(ouv[c.symbol]?.price, proche.niveau, p.tick)) continue;
+      if (consommee(touch[c.symbol]?.[proche.niveau]?.awayTicks)) continue;
+
       await noterEvenement({
         day,
         symbol: c.symbol,
