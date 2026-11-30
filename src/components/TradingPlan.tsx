@@ -1128,7 +1128,12 @@ export default function TradingPlan({
                             // Travaillée la nuit, ou à une heure écartée, sans
                             // que le prix s'en éloigne : consommée.
                             const usee = touchees[p.symbol]?.[String(L)];
-                            const morte = ecartee || consommee(usee?.ecart);
+                            // Deux états bien distincts : écartée par
+                            // l'ouverture, c'est pour la journée ; touchée hors
+                            // fenêtre, c'est une attente qui peut se lever dans
+                            // l'heure. Les afficher pareil ferait renoncer à
+                            // une zone qui va revenir.
+                            const enAttente = !ecartee && consommee(usee?.ecart);
                             const zone = (side: "Long" | "Short") => {
                               const q = side === "Long" ? o.buy : o.sell;
                               const has = hasOrder(p.symbol, L, side);
@@ -1168,12 +1173,12 @@ export default function TradingPlan({
                                 key={L}
                                 title={
                                   ecartee
-                                    ? `Séance ouverte à moins de ${ECART_OUVERTURE_TICKS} ticks de cette zone : écartée aujourd'hui.`
-                                    : consommee(usee?.ecart)
-                                      ? `Touchée hors fenêtre, le prix ne s'en est éloigné que de ${Math.round(usee!.ecart)} ticks : écartée jusqu'à ${REARME_TICKS}.`
+                                    ? `Séance ouverte à moins de ${ECART_OUVERTURE_TICKS} ticks de cette zone : écartée pour la journée.`
+                                    : enAttente
+                                      ? `Touchée hors fenêtre à ${new Date(usee!.at).toLocaleTimeString("fr-FR", { timeZone: "America/Chicago", hour: "2-digit", minute: "2-digit" })} Chicago. En attente : le prix doit s'en éloigner de ${REARME_TICKS} ticks, il en est à ${Math.round(usee!.ecart)}.`
                                       : undefined
                                 }
-                                style={{ display: "grid", gridTemplateColumns: "10px 84px minmax(0, 1fr) 12px minmax(0, 1fr)", gap: 8, alignItems: "center", padding: "2px 0", opacity: morte ? 0.4 : 1 }}
+                                style={{ display: "grid", gridTemplateColumns: "10px 84px minmax(0, 1fr) 12px minmax(0, 1fr)", gap: 8, alignItems: "center", padding: "2px 0", opacity: ecartee ? 0.4 : enAttente ? 0.75 : 1 }}
                               >
                                 {/*
                                   La couleur du trait à tracer sur la chart pour
@@ -1198,7 +1203,12 @@ export default function TradingPlan({
                                     </button>
                                   );
                                 })()}
-                                <span style={{ color: TXT, fontWeight: 700, textDecoration: morte ? "line-through" : undefined }}>{px(L, p.symbol)}</span>
+                                <span style={{ color: TXT, fontWeight: 700, textDecoration: ecartee ? "line-through" : undefined }}>
+                                  {px(L, p.symbol)}
+                                  {enAttente && (
+                                    <span style={{ color: ORANGE, fontWeight: 400, fontSize: 10 }}> ⏸ {Math.round(usee!.ecart)}/{REARME_TICKS}</span>
+                                  )}
+                                </span>
                                 {zone("Long")}
                                 <span />
                                 {zone("Short")}
@@ -1216,7 +1226,8 @@ export default function TradingPlan({
                             ) : (
                               <span style={{ color: ORANGE }}>Ouverture de 17h pas encore relevée : aucune zone n&apos;est écartée pour l&apos;instant.</span>
                             )}{" "}
-                            Une zone touchée hors de tes fenêtres — la nuit, une heure écartée, une news — est barrée elle aussi, jusqu&apos;à ce que le prix s&apos;en éloigne de {REARME_TICKS} ticks.{" "}
+Les zones barrées le sont pour la journée.{" "}
+                            Une zone touchée hors de tes fenêtres — la nuit, une heure écartée, une news — est mise <span style={{ color: ORANGE }}>⏸ en attente</span> : le compteur dit de combien le prix s&apos;en est éloigné, et elle se réarme à {REARME_TICKS} ticks.{" "}
                             Dans tes fenêtres, un passage ne compte pas : un ordre y aurait été rempli.
                           </div>
                         </div>
