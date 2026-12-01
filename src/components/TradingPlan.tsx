@@ -999,12 +999,22 @@ export default function TradingPlan({
                 )}
 
                 {st === "pending" && filling !== o.id && (
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10 }}>
-                    <button type="button" disabled={pending} onClick={() => setFilling(o.id)} style={{ ...btn(ORANGE, true), fontSize: 13, padding: "10px 16px", flex: 1 }}>
+                  /*
+                    Trois gestes, trois boutons de même taille : il a été
+                    rempli, il n'aurait pas dû être là, ou le bot doit le
+                    reprendre. Le REMPLI occupait toute la largeur, ce qui en
+                    faisait le geste par défaut alors que c'est le plus
+                    engageant des trois.
+                  */
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 10, flexWrap: "wrap" }}>
+                    <button type="button" disabled={pending} onClick={() => setFilling(o.id)} style={{ ...btn(ORANGE, true), fontSize: 11.5, padding: "5px 12px" }}>
                       REMPLI
                     </button>
-                    <button type="button" disabled={pending} aria-label="Annuler l'ordre" onClick={() => act(() => removePlanOrder(o.id))} style={{ ...btn("#999"), fontSize: 13, padding: "9px 12px" }}>
-                      ✕
+                    <button type="button" disabled={pending} onClick={() => act(() => removePlanOrder(o.id))} style={{ ...btn("#999"), fontSize: 11.5, padding: "5px 12px" }}>
+                      ANNULER
+                    </button>
+                    <button type="button" disabled={pending} title="Le bot le reprend à son interrogation suivante" onClick={() => act(() => resendPlanOrder(o.id))} style={{ ...btn(BUY), fontSize: 11.5, padding: "5px 12px" }}>
+                      REPRENDRE
                     </button>
                   </div>
                 )}
