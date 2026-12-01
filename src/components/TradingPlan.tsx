@@ -1124,109 +1124,109 @@ export default function TradingPlan({
         ))}
       </div>
 
-      {/* ---- L'heure commande la journée : les horaires tout en haut. ---- */}
-          <Panel title={`HORAIRES DU JOUR · ${dateLabel.slice(0, 9)}`} right={`FIN DES ORDRES ${hh(last)} CT · ${berClock(hourAt(last)).slice(0, 2)}H BERLIN`}>
-            <div style={{ overflowX: "auto" }}>
-              <div style={{ minWidth: 640, padding: "8px 10px 10px" }}>
-                <div style={{ display: "grid", gridTemplateColumns: `52px repeat(${hours.length}, minmax(0, 1fr))`, gap: 3, fontSize: 11 }}>
-                  <span style={{ color: DIM }}>CT</span>
-                  {hours.map((h) => {
-                    const cur = isToday && nowCt.h === h;
-                    return (
-                      <span key={`c${h}`} style={{ textAlign: "center", fontWeight: 700, color: cur ? "#000" : ORANGE, background: cur ? ORANGE : "none" }}>
-                        {hh(h)}
-                      </span>
-                    );
-                  })}
-                  <span style={{ color: DIM }}>BERLIN</span>
-                  {hours.map((h) => (
-                    <span key={`b${h}`} style={{ textAlign: "center", color: DIM }}>
-                      {berClock(hourAt(h)).slice(0, 2)}h
-                    </span>
-                  ))}
-                </div>
-                <div style={{ display: "flex", flexDirection: "column", gap: 3, marginTop: 6 }}>
-                  {pairs.map((p) => (
-                    <div key={p.symbol} style={{ display: "grid", gridTemplateColumns: `52px repeat(${hours.length}, minmax(0, 1fr))`, gap: 3 }}>
-                      <span style={{ color: TXT, fontWeight: 700, alignSelf: "center" }}>{p.symbol}</span>
-                      {hours.map((h) => {
-                        const blocked = h < p.hours[0] || h >= p.hours[1] || p.exclude.includes(h);
-                        const hit = blocksFor(p.symbol, blocking).filter((b) => b.at + afterMs(b) > hourAt(h) && b.at - BLACKOUT_MS < hourAt(h + 1));
-                        const cur = isToday && nowCt.h === h;
-                        const past = isToday && h < nowCt.h;
-                        return (
-                          <span
-                            key={h}
-                            title={`${p.symbol} · ${hh(h)} CT / ${berClock(hourAt(h)).slice(0, 2)}h Berlin : ${blocked ? "pas de nouvel ordre" : hit.length ? `ordres permis sauf ${hit.map((b) => `${ctClock(b.at - BLACKOUT_MS)}–${ctClock(b.at + afterMs(b))} (${b.currency} ${b.title})`).join(", ")}` : "ordres permis"}`}
-                            style={{
-                              height: 16,
-                              display: "flex",
-                              alignItems: "center",
-                              justifyContent: "center",
-                              fontSize: 10,
-                              fontWeight: 700,
-                              color: LOSS,
-                              background: blocked ? "#161616" : "#123A22",
-                              borderTop: blocked ? "none" : `1px solid ${GAIN}`,
-                              outline: cur ? `1px solid ${ORANGE}` : "none",
-                              outlineOffset: -1,
-                              opacity: past ? 0.45 : 1,
-                            }}
-                          >
-                            {!blocked && hit.length ? "N" : ""}
-                          </span>
-                        );
-                      })}
-                    </div>
-                  ))}
-                </div>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 18, marginTop: 10, fontSize: 11, color: "#A8A8A8" }}>
-                  <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    <span style={{ width: 14, height: 10, background: "#123A22", borderTop: `1px solid ${GAIN}` }} />
-                    ORDRES PERMIS
-                  </span>
-                  <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    <span style={{ width: 14, height: 10, background: "#161616" }} />
-                    PAS DE NOUVEL ORDRE
-                  </span>
-                  <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    <span style={{ color: LOSS, fontWeight: 700 }}>N</span>NEWS 3★ : AUCUN ORDRE 10 MIN AVANT → 10 MIN APRÈS (30 MIN APRÈS UNE NEWS YOY)
-                  </span>
-                  <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    <span style={{ width: 14, height: 10, border: `1px solid ${ORANGE}` }} />
-                    HEURE EN COURS
-                  </span>
-                </div>
-                <div style={{ marginTop: 10, borderTop: "1px solid #1A1A1A" }}>
-                  <button
-                    type="button"
-                    onClick={() => setWhyOpen((v) => !v)}
-                    aria-expanded={whyOpen}
-                    style={{ cursor: "pointer", background: "none", border: 0, fontFamily: "inherit", display: "flex", gap: 8, padding: "8px 0 4px", fontSize: 11, fontWeight: 700, color: ORANGE }}
-                  >
-                    <span>{whyOpen ? "▾" : "▸"}</span>
-                    <span>POURQUOI CES HORAIRES</span>
-                  </button>
-                  {whyOpen && (
-                    <div style={{ fontSize: 11.5, lineHeight: 1.7, color: "#A8A8A8", padding: "2px 0 2px 16px" }}>
-                      <div style={{ color: DIM, marginBottom: 2 }}>Un trade rempli avant une heure grise se gère jusqu&apos;au bout (SL, TP1, trailing, 4 h max).</div>
-                      {pairs
-                        .filter((p) => p.why)
-                        .map((p) => (
-                          <div key={p.symbol}>
-                            <span style={{ color: TXT, fontWeight: 700 }}>{p.symbol}</span> · {p.why}
-                          </div>
-                        ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          </Panel>
 
       {/* ---- Two columns: hours, plan and orders; news, checklist and notifications ---- */}
       <div className="term-cols" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.65fr) minmax(0, 1fr)", gap: 8, alignItems: "start" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
+          {/* Les horaires en tête de colonne : LIVE leur fait face. */}
+              <Panel title={`HORAIRES DU JOUR · ${dateLabel.slice(0, 9)}`} right={`FIN DES ORDRES ${hh(last)} CT · ${berClock(hourAt(last)).slice(0, 2)}H BERLIN`}>
+                <div style={{ overflowX: "auto" }}>
+                  <div style={{ minWidth: 640, padding: "8px 10px 10px" }}>
+                    <div style={{ display: "grid", gridTemplateColumns: `52px repeat(${hours.length}, minmax(0, 1fr))`, gap: 3, fontSize: 11 }}>
+                      <span style={{ color: DIM }}>CT</span>
+                      {hours.map((h) => {
+                        const cur = isToday && nowCt.h === h;
+                        return (
+                          <span key={`c${h}`} style={{ textAlign: "center", fontWeight: 700, color: cur ? "#000" : ORANGE, background: cur ? ORANGE : "none" }}>
+                            {hh(h)}
+                          </span>
+                        );
+                      })}
+                      <span style={{ color: DIM }}>BERLIN</span>
+                      {hours.map((h) => (
+                        <span key={`b${h}`} style={{ textAlign: "center", color: DIM }}>
+                          {berClock(hourAt(h)).slice(0, 2)}h
+                        </span>
+                      ))}
+                    </div>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 3, marginTop: 6 }}>
+                      {pairs.map((p) => (
+                        <div key={p.symbol} style={{ display: "grid", gridTemplateColumns: `52px repeat(${hours.length}, minmax(0, 1fr))`, gap: 3 }}>
+                          <span style={{ color: TXT, fontWeight: 700, alignSelf: "center" }}>{p.symbol}</span>
+                          {hours.map((h) => {
+                            const blocked = h < p.hours[0] || h >= p.hours[1] || p.exclude.includes(h);
+                            const hit = blocksFor(p.symbol, blocking).filter((b) => b.at + afterMs(b) > hourAt(h) && b.at - BLACKOUT_MS < hourAt(h + 1));
+                            const cur = isToday && nowCt.h === h;
+                            const past = isToday && h < nowCt.h;
+                            return (
+                              <span
+                                key={h}
+                                title={`${p.symbol} · ${hh(h)} CT / ${berClock(hourAt(h)).slice(0, 2)}h Berlin : ${blocked ? "pas de nouvel ordre" : hit.length ? `ordres permis sauf ${hit.map((b) => `${ctClock(b.at - BLACKOUT_MS)}–${ctClock(b.at + afterMs(b))} (${b.currency} ${b.title})`).join(", ")}` : "ordres permis"}`}
+                                style={{
+                                  height: 16,
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  fontSize: 10,
+                                  fontWeight: 700,
+                                  color: LOSS,
+                                  background: blocked ? "#161616" : "#123A22",
+                                  borderTop: blocked ? "none" : `1px solid ${GAIN}`,
+                                  outline: cur ? `1px solid ${ORANGE}` : "none",
+                                  outlineOffset: -1,
+                                  opacity: past ? 0.45 : 1,
+                                }}
+                              >
+                                {!blocked && hit.length ? "N" : ""}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      ))}
+                    </div>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 18, marginTop: 10, fontSize: 11, color: "#A8A8A8" }}>
+                      <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <span style={{ width: 14, height: 10, background: "#123A22", borderTop: `1px solid ${GAIN}` }} />
+                        ORDRES PERMIS
+                      </span>
+                      <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <span style={{ width: 14, height: 10, background: "#161616" }} />
+                        PAS DE NOUVEL ORDRE
+                      </span>
+                      <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <span style={{ color: LOSS, fontWeight: 700 }}>N</span>NEWS 3★ : AUCUN ORDRE 10 MIN AVANT → 10 MIN APRÈS (30 MIN APRÈS UNE NEWS YOY)
+                      </span>
+                      <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <span style={{ width: 14, height: 10, border: `1px solid ${ORANGE}` }} />
+                        HEURE EN COURS
+                      </span>
+                    </div>
+                    <div style={{ marginTop: 10, borderTop: "1px solid #1A1A1A" }}>
+                      <button
+                        type="button"
+                        onClick={() => setWhyOpen((v) => !v)}
+                        aria-expanded={whyOpen}
+                        style={{ cursor: "pointer", background: "none", border: 0, fontFamily: "inherit", display: "flex", gap: 8, padding: "8px 0 4px", fontSize: 11, fontWeight: 700, color: ORANGE }}
+                      >
+                        <span>{whyOpen ? "▾" : "▸"}</span>
+                        <span>POURQUOI CES HORAIRES</span>
+                      </button>
+                      {whyOpen && (
+                        <div style={{ fontSize: 11.5, lineHeight: 1.7, color: "#A8A8A8", padding: "2px 0 2px 16px" }}>
+                          <div style={{ color: DIM, marginBottom: 2 }}>Un trade rempli avant une heure grise se gère jusqu&apos;au bout (SL, TP1, trailing, 4 h max).</div>
+                          {pairs
+                            .filter((p) => p.why)
+                            .map((p) => (
+                              <div key={p.symbol}>
+                                <span style={{ color: TXT, fontWeight: 700 }}>{p.symbol}</span> · {p.why}
+                              </div>
+                            ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </Panel>
           <Panel title="PLAN PAR PAIRE · FENÊTRES ET ZONES" right="CLIC = PRIX D'ORDRE PAR ZONE">
             <div style={{ overflowX: "auto" }}>
               <div style={{ minWidth: 760 }}>
