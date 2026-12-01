@@ -199,7 +199,7 @@ export default function TradingPlan({
   news,
   newsOk,
   orders,
-  quotes,
+  quotes: quotesServeur,
   fil,
   couleurs,
   ouvertures,
@@ -214,7 +214,13 @@ export default function TradingPlan({
   news: DayNews[];
   newsOk: boolean;
   orders: PlanOrderRow[];
-  /** Où est le marché par paire : prix différé, son âge en minutes, la ligne la plus proche. */
+  /**
+   * Où est le marché par paire au moment du rendu : prix différé, son âge en
+   * minutes, la zone la plus proche.
+   *
+   * Point de départ seulement : la page les rafraîchit ensuite toute seule.
+   * Un chiffre de distance qui ne bouge plus devient faux sans le dire.
+   */
   quotes: Record<string, { price: number; age: number; niveau: number; ticks: number; perimee: boolean }>;
   /** Le fil de la séance, le plus récent d'abord. */
   fil: { at: string; symbol: string; kind: string; message: string; warn: string | null }[];
@@ -277,6 +283,47 @@ export default function TradingPlan({
   const nowCt = chicago(now);
   const isToday = nowCt.y === y && nowCt.m === m && nowCt.d === d;
   const dateLabel = new Date(Date.UTC(y, m - 1, d, 12)).toLocaleDateString("fr-FR", { timeZone: "UTC", weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" }).replace(".", "").toUpperCase();
+
+  /**
+   * Les cotations, relues sans recharger la page.
+   *
+   * Toutes les 60 secondes : la source n'est relevée côté serveur que toutes
+   * les quelques minutes, donc interroger plus souvent ne donnerait rien de
+   * neuf. On garde aussi la distance lue au tour précédent, pour dire si le
+   * marché s'approche ou s'éloigne — c'est ça qu'on regarde, pas le chiffre
+   * seul.
+   */
+  type Cote = { price: number; age: number; niveau: number; ticks: number; perimee: boolean };
+  const [quotes, setQuotes] = useState<Record<string, Cote>>(quotesServeur);
+  const [avant, setAvant] = useState<Record<string, number>>({});
+  useEffect(() => {
+    let vivant = true;
+    const lire = async () => {
+      try {
+        const r = await fetch("/api/quotes", { cache: "no-store" });
+        if (!r.ok) return;
+        const j = (await r.json()) as { quotes: Record<string, Cote> };
+        if (!vivant) return;
+        setQuotes((vieux) => {
+          // La distance d'avant n'est retenue que si elle a changé : sinon,
+          // deux tours sans nouveau prix effaceraient le mouvement.
+          const bouges: Record<string, number> = {};
+          for (const [k, v] of Object.entries(j.quotes)) if (vieux[k] && vieux[k].ticks !== v.ticks) bouges[k] = vieux[k].ticks;
+          if (Object.keys(bouges).length) setAvant((a) => ({ ...a, ...bouges }));
+          return j.quotes;
+        });
+      } catch {
+        // Sans conséquence : le tour suivant réessaiera, et l'âge affiché à
+        // côté du prix dit déjà si la donnée a vieilli.
+      }
+    };
+    const id = setInterval(lire, 60000);
+    lire();
+    return () => {
+      vivant = false;
+      clearInterval(id);
+    };
+  }, []);
 
   // ---- Orders ----
   const closedToday = orders.filter((o) => o.status === "closed" && o.day === day);
@@ -410,12 +457,26 @@ export default function TradingPlan({
       corps: <>{enCours.map((s) => `${s.p.symbol} ${s.ordre}`).join(" · ")}</>,
     });
 
+  /**
+   * La distance, et de quel côté elle va.
+   *
+   * « 70 ticks » ne dit pas si le marché vient ou s'en va ; « 70 ticks ▼ 54 »
+   * dit qu'il a gagné 54 ticks depuis la lecture d'avant. C'est le mouvement
+   * qu'on surveille, pas la photo.
+   */
+  const distance = (s: Statut) => {
+    const vieux = avant[s.p.symbol];
+    if (vieux === undefined || vieux === s.ticks) return `${s.ticks} ticks`;
+    const d = Math.abs(vieux) - s.ticks;
+    return `${s.ticks} ticks ${d > 0 ? "▼" : "▲"} ${Math.abs(d)}`;
+  };
+
   const chaud = [...par(0).filter((s) => !s.ordre), ...par(1).filter((s) => !s.attente)];
   if (chaud.length)
     rubriques.push({
       titre: "OPPORTUNITÉS",
       couleur: GAIN,
-      corps: <>{chaud.map((s) => `${s.p.symbol} (à ${s.ticks} ticks de ${s.zone})`).join(" · ")}</>,
+      corps: <>{chaud.map((s) => `${s.p.symbol} (à ${distance(s)} de ${s.zone})`).join(" · ")}</>,
     });
 
   const attente = par(1).filter((s) => s.attente);
@@ -435,7 +496,7 @@ export default function TradingPlan({
     });
 
   const loin = par(2);
-  if (loin.length) rubriques.push({ titre: "LOIN", couleur: DIM, corps: <>{loin.map((s) => `${s.p.symbol} (${s.ticks} ticks)`).join(" · ")}</> });
+  if (loin.length) rubriques.push({ titre: "LOIN", couleur: DIM, corps: <>{loin.map((s) => `${s.p.symbol} (${distance(s)})`).join(" · ")}</> });
 
   const dormants = [...par(4), ...par(5)];
   if (dormants.length)
@@ -1168,12 +1229,17 @@ export default function TradingPlan({
                         </span>
                         <span style={{ textAlign: "right", color: DIM }}>{p.levels.length}</span>
                       </button>
+                      {/*
+                        La distance au marché n'est plus écrite ici : LIVE la
+                        donne, et la tient à jour. Deux endroits qui affichent
+                        le même chiffre, un seul rafraîchi, et c'est l'autre
+                        qu'on finit par croire.
+                      */}
                       {(() => {
                         const m = marcheView(p);
-                        if (!m) return null;
+                        if (!m?.poser) return null;
                         return (
                           <div style={{ padding: "0 10px 5px 58px", fontSize: 11, color: m.couleur, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                            <span>{m.texte}</span>
                             {m.poser && (
                               <button type="button" disabled={pending} onClick={() => act(() => addPlanOrder(day, p.symbol, m.poser!.niveau, m.poser!.side))} style={{ ...btn(m.poser.side === "Long" ? BUY : SELL, true), fontSize: 10.5, padding: "2px 8px" }}>
                                 {m.poser.libelle}
@@ -1295,21 +1361,6 @@ export default function TradingPlan({
                               </div>
                             );
                           })}
-                          <div style={{ color: DIM, fontSize: 11, marginTop: 6 }}>
-                            Achat si le prix descend sur la zone, vente s&apos;il monte dessus · entrée{" "}
-                            {p.offset >= 0 ? `${p.offset} tick avant la` : `${-p.offset} ticks au-delà de la`} zone · 2 lots, TP1 sur 1 lot, runner en trailing.{" "}
-                            <span style={{ color: ORANGE }}>Clique un prix d&apos;achat ou de vente pour créer l&apos;ordre.</span>{" "}
-                            Le trait à gauche dit de quelle couleur tracer la zone dans VolFix : le bot pose l&apos;ordre dessus, au pixel près.{" "}
-                            Clique-le pour changer de couleur si la tienne est déjà d&apos;une autre.{" "}
-                            {ouvertures[p.symbol] !== undefined ? (
-                              <>Séance ouverte à {px(ouvertures[p.symbol], p.symbol)} : les zones barrées sont à moins de {ECART_OUVERTURE_TICKS} ticks de l&apos;ouverture, donc écartées aujourd&apos;hui.</>
-                            ) : (
-                              <span style={{ color: ORANGE }}>Ouverture de 17h pas encore relevée : aucune zone n&apos;est écartée pour l&apos;instant.</span>
-                            )}{" "}
-Les zones barrées le sont pour la journée.{" "}
-                            Une zone touchée hors de tes fenêtres — la nuit, une heure écartée, une news — est mise <span style={{ color: ORANGE }}>⏸ en attente</span> : le compteur dit de combien le prix s&apos;en est éloigné, et elle se réarme à {REARME_TICKS} ticks.{" "}
-                            Dans tes fenêtres, un passage ne compte pas : un ordre y aurait été rempli.
-                          </div>
                         </div>
                       )}
                     </div>
@@ -1377,7 +1428,7 @@ Les zones barrées le sont pour la journée.{" "}
         <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
           {/* Le résumé d'abord, les news dessous : ce qu'il faut faire,
               puis ce qui peut l'empêcher. */}
-        <Panel title="◆ RÉSUMÉ DU JOUR" right="PRIX DIFFÉRÉ ~10 MIN" style={{ borderColor: "#4A3410" }}>
+        <Panel title="◆ LIVE · OÙ EST LE MARCHÉ" right="PRIX DIFFÉRÉ ~10 MIN · RELU CHAQUE MINUTE" style={{ borderColor: "#4A3410" }}>
           <div style={{ padding: "10px 12px", lineHeight: 1.6, fontSize: 12.5, color: "#F0F0F0" }}>{listeStatuts(false)}</div>
         </Panel>
           <Panel title="NEWS DU JOUR" right={<StarFilter stars={stars} toggle={toggleStars} />} style={{ borderColor: "#4A3410" }}>
@@ -1579,7 +1630,7 @@ Les zones barrées le sont pour la journée.{" "}
               aria-expanded={summaryOpen}
               style={{ cursor: "pointer", width: "100%", textAlign: "left", border: 0, padding: "8px 12px", background: "#1F1608", color: ORANGE, fontSize: 11, fontWeight: 700, fontFamily: "inherit" }}
             >
-              {summaryOpen ? "▾" : "▸"} ◆ RÉSUMÉ DU JOUR
+              {summaryOpen ? "▾" : "▸"} ◆ LIVE · OÙ EST LE MARCHÉ
             </button>
             {summaryOpen && <div style={{ padding: "10px 12px", fontSize: 12, lineHeight: 1.6, color: "#F0F0F0" }}>{listeStatuts(true)}</div>}
           </section>
@@ -1611,7 +1662,7 @@ Les zones barrées le sont pour la journée.{" "}
                   <div style={{ fontSize: 11, color: "#A8A8A8", marginTop: 4 }}>{w.length ? `${w.map(([a, b]) => `${ctClock(a)}–${ctClock(b)}`).join(" · ")} CT` : "aucune fenêtre"}</div>
                   {(() => {
                     const m = marcheView(p);
-                    return m ? <div style={{ fontSize: 11, color: m.couleur, marginTop: 3 }}>{m.texte}</div> : null;
+                    return m && m.poser ? <div style={{ fontSize: 11, color: m.couleur, marginTop: 3 }}>{m.poser.libelle}</div> : null;
                   })()}
                 </button>
                 {(() => {
@@ -1693,10 +1744,6 @@ Les zones barrées le sont pour la journée.{" "}
                         </div>
                       );
                     })}
-                    <div style={{ color: DIM, fontSize: 10.5, lineHeight: 1.5 }}>
-                      Achat si le prix descend sur la zone, vente s&apos;il monte dessus · entrée {p.offset >= 0 ? `${p.offset} tick avant la` : `${-p.offset} ticks au-delà de la`} zone.{" "}
-                      Le trait donne la couleur à tracer dans VolFix. Barrée : écartée pour la journée, la séance a ouvert dessus. ⏸ : touchée hors fenêtre, en attente de {REARME_TICKS} ticks d&apos;éloignement.
-                    </div>
                   </div>
                 )}
               </section>
