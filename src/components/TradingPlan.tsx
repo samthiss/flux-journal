@@ -195,7 +195,7 @@ const PREF_ROWS: [keyof Prefs, string, string][] = [
 export default function TradingPlan({
   day,
   serverNow,
-  pairs,
+  pairs: pairsBrutes,
   news,
   newsOk,
   orders,
@@ -252,6 +252,24 @@ export default function TradingPlan({
   /** What the server holds: the devices signed up, and the last reminders sent. */
   pushInfo: { devices: number; recent: { key: string; at: string }[] };
 }) {
+  /**
+   * Les paires dans l'ordre de la liste de VolFix, et non par symbole.
+   *
+   * C'est cet ordre-là que le trader a sous les yeux quand il bascule d'un
+   * marché à l'autre ; lire le plan dans un ordre et cliquer dans un autre
+   * est une source d'erreur gratuite. Une paire absente de la liste passe à
+   * la fin plutôt que de disparaître.
+   */
+  const ORDRE_VOLFIX = ["ZS", "ZW", "6E", "6B", "6N", "6J", "6C", "ZN"];
+  const pairs = useMemo(() => {
+    const rang = (s: string) => {
+      const i = ORDRE_VOLFIX.indexOf(s);
+      return i < 0 ? ORDRE_VOLFIX.length : i;
+    };
+    return [...pairsBrutes].sort((a, b) => rang(a.symbol) - rang(b.symbol) || a.symbol.localeCompare(b.symbol));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pairsBrutes]);
+
   // ---- The clock, ticking ----
   const [now, setNow] = useState(serverNow);
   useEffect(() => {
