@@ -42,7 +42,8 @@ import { PAIRS } from "./pairs-table";
   };
   const grid: Grid = { offsets: [pair.offset ?? 1], sls: [pair.pick.sl], tp1s: [pair.pick.tp1], tp2s: [], acts: [], dists: [], kinds: ["tp1trail"], trailFromTp1: 1, newsModes: ["all"] };
   const mois = (d.to - d.from) / (30.44 * 864e5);
-  const jour = (ms: number) => new Date(ms).toLocaleDateString("fr-FR", { timeZone: "America/Chicago", day: "2-digit", month: "2-digit" });
+    const jour = (ms: number) => new Date(ms).toLocaleDateString("fr-FR", { timeZone: "America/Chicago", day: "2-digit", month: "2-digit" });
+  const dec = Math.max(0, Math.ceil(-Math.log10(spec.tickSize)));
 
   const base = await analyse(symbole.toUpperCase(), d, pair.levels, spec.tickSize, spec.tickValue, grid, settings, () => {}, { events, currencies: devises });
   const b0 = base.top[0];
@@ -59,7 +60,7 @@ import { PAIRS } from "./pairs-table";
     if (!siens.length) continue;
     const g = siens.reduce((a, x) => a + x[1] * spec.tickValue * 2, 0);
     console.log(
-      `${niveau.toFixed(2).padStart(8)} · ${String(siens.length).padStart(2)} trades à lui · ${g.toFixed(0).padStart(5)} $ · ` +
+      `${niveau.toFixed(dec).padStart(9)} · ${String(siens.length).padStart(2)} trades à lui · ${g.toFixed(0).padStart(5)} $ · ` +
         `carnet ${t.n} trades ${(t.pnl / mois).toFixed(0)} $/mois (${t.pnl / mois - b0.pnl / mois >= 0 ? "+" : ""}${(t.pnl / mois - b0.pnl / mois).toFixed(0)}) · DD ${t.maxDD.toFixed(0)} $ · ` +
         siens.map((x) => jour(x[0] * 60000)).join(", ")
     );

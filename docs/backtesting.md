@@ -84,7 +84,7 @@ vérifier ce qui précède, ou ce que les fenêtres d'ordres imposent déjà.
 
 | Paire | Niveaux | SL | TP1 = trailing | TP2 | Ordres | Risque (2 lots) |
 |---|---|---|---|---|---|---|
-| 6B | 1,3045 · 1,3189 · 1,3335 · 1,3430 · 1,3478 · 1,3652 · 1,3862 | 25 | 18 | 75 | 2h–8h seulement | 312 $ |
+| 6B | 1,3189 · **1,3262** · 1,3335 · 1,3430 · 1,3478 · 1,3652 · 1,3862 | 25 | 18 | 75 | 2h–8h seulement | 312 $ |
 | 6E | 1,1202 · 1,13015 · 1,1398 · 1,1505 · 1,1597 · 1,16595 · 1,1683 · 1,1757 | 25 | 30 | 80 | 2h–14h | 312 $ |
 | 6N | 0,55965 · 0,56495 · 0,5700 · 0,57165 · 0,57795 · 0,5930 · 0,59885 | 25 | 20 | 130 | 3h–7h, 9h–14h | 250 $ |
 | 6C | 0,7078 · 0,70965 · 0,71235 · 0,71705 · 0,7196 · 0,7269 · 0,72975 | 25 | 20 | 55 | 2h–14h | 250 $ |
@@ -136,7 +136,7 @@ Le backtest porte sur un an de données Databento, de novembre 2025 à novembre 
 | Paire | Trades par an | Gagnants | $/mois brut | $/mois net de commissions | DD de la paire |
 |---|---|---|---|---|---|
 | 6E | 94 | 71 % | 1 271 | 1 221 | 1 113 |
-| 6B | 50 | 84 % | 683 | 656 | 588 |
+| 6B | 60 | 80 % | 768 | 739 | 588 |
 | 6N | 49 | 86 % | 637 | 610 | 365 |
 | 6C | 55 | 76 % | 461 | 432 | 390 |
 | ZW | 39 | 92 % | 383 | 357 | 450 |
@@ -145,9 +145,9 @@ Le backtest porte sur un an de données Databento, de novembre 2025 à novembre 
 
 **Sur un compte entier** (toutes les paires ensemble, avec la limite de 500 $ par jour et celle de 5 contrats) :
 
-- environ **3 964 $/mois** net de commissions (3 262 au 23.11 avec 8 paires ; la hausse vient de 6E, +650, dont il faut retirer les 150 que rapportait 6J, puis +62 avec ZS 1238,75 le 01.12) ;
-- 353 trades par an, soit environ 6,8 par semaine ;
-- drawdown d'environ **640 $**, pour une limite de 2 000 $ ;
+- environ **4 015 $/mois** net de commissions (3 262 au 23.11 avec 8 paires ; la hausse vient de 6E, +650, dont il faut retirer les 150 que rapportait 6J, puis +62 avec ZS 1238,75 et +75 avec 6B 1,3262 le 01.12) ;
+- 363 trades par an, soit environ 7 par semaine ;
+- drawdown d'environ **824 $**, pour une limite de 2 000 $ ;
 - pire journée : −408 $ ;
 - environ 79 % de trades gagnants.
 
@@ -183,6 +183,29 @@ On ne refait pas ces tests sans raison nouvelle.
 
 **Niveaux**
 
+- **6B 1,3045 retirée le 01.12**, à la demande du trader. Un seul trade dans
+  l'année, le 21.11.25 — la première semaine des données — pour +300 $, et le
+  prix n'en est jamais revenu près avant cette semaine. Elle ne coûtait rien
+  et rapportait 25 $/mois ; elle part parce qu'il ne veut pas la trader, ce
+  qui suffit pour une ligne qu'il trace lui-même.
+- **6B 1,3262 ajoutée le 01.12** : **+120 $/mois sur la paire**, douze trades
+  répartis sur décembre, mars, avril, juin, septembre et octobre, et le
+  drawdown de 6B **baisse** (588 → 463 dans l'essai isolé).
+  La bande rentable est étroite — **1,3260 à 1,3276, seize ticks** — bordée de
+  pertes des deux côtés : 1,3254 fait déjà −15 $/mois et 1,3284 −121 pour
+  1 106 $ de drawdown. 1,3274 rapporte plus (+138) mais à quatre ticks du
+  vide. Les chiffres sautent d'un tick à l'autre à l'intérieur de la bande,
+  donc une partie de l'écart est du hasard ; la bande, elle, ne l'est pas.
+  **La réserve, et elle est sérieuse** : sur le CARNET, le gain tombe à
+  +75 $/mois et le **drawdown monte de 638 à 824 $**, avec une **seconde
+  journée sous la limite de 500 $** (−638). L'essai par paire ne voyait pas
+  cette collision — 6B prend onze trades de plus, dont certains le même jour
+  que d'autres paires. À revoir si la limite journalière devient gênante.
+- **6N 0,55355 : invisible pour le plan.** Le prix n'y est passé qu'une fois
+  dans l'année, le 06.11 entre 08h23 et 08h31 CT, et **8h est une heure
+  écartée sur 6N**. Aucun niveau placé entre 0,5528 et 0,5544 ne prend le
+  moindre trade. La ligne n'est pas fausse ; elle tombe dans l'heure que la
+  paire exclut.
 - **ZS 1238,75, ajoutée le 01.12** : +62 $/mois sur le carnet, 3 trades
   (22.07, 21.10, 30.10), et **pas un dollar de drawdown en plus** — 450 $
   avant comme après. Elle est à 37 ticks de 1229,50, donc au-delà du

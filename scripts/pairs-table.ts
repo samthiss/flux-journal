@@ -15,7 +15,7 @@ export const PAIRS: Record<
   string,
   { source: string; levels: number[]; excludeHours: number[]; tp1s: number[]; pick: { sl: number; tp1: number; tp2: number }; offset?: number }
 > = {
-  "6B": { source: "GLBX-20261113-578Q94WBNM/6b_front_1m.csv", levels: [1.3045, 1.3189, 1.3335, 1.343, 1.3478, 1.3652, 1.3862], excludeHours: [8, 9, 10, 11, 12, 13], tp1s: [], pick: { sl: 25, tp1: 18, tp2: 75 } },
+  "6B": { source: "GLBX-20261113-578Q94WBNM/6b_front_1m.csv", levels: [1.3189, 1.3262, 1.3335, 1.343, 1.3478, 1.3652, 1.3862], excludeHours: [8, 9, 10, 11, 12, 13], tp1s: [], pick: { sl: 25, tp1: 18, tp2: 75 } },
   "6E": { source: "GLBX-20261113-ULHBVEC84B/6e_front_1m.csv", levels: [1.1202, 1.13015, 1.1398, 1.1505, 1.1597, 1.16595, 1.1683, 1.1757], excludeHours: [], tp1s: [], pick: { sl: 25, tp1: 30, tp2: 80 } },
   "6N": { source: "GLBX-20261113-6B8HPAQ9AC", levels: [0.59885, 0.593, 0.57795, 0.57165, 0.57, 0.56495, 0.55965], excludeHours: [2, 7, 8], tp1s: [], pick: { sl: 25, tp1: 20, tp2: 130 } },
   "6C": { source: "GLBX-20261114-XT3UQKQJN8", levels: [0.7078, 0.70965, 0.71235, 0.71705, 0.7196, 0.7269, 0.72975], excludeHours: [], tp1s: [], pick: { sl: 25, tp1: 20, tp2: 55 } },

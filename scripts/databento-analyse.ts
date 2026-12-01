@@ -99,7 +99,24 @@ const PAIRS: Record<string, { source: string; levels: number[]; excludeHours: nu
   // five times as much a trade, on half as many, for a lower drawdown.
   // TP1 18 rather than 20 (2026-11-16): since July price often stopped at
   // 17–19 ticks; 18 gives up 18 a month on the year and does better since.
-  "6B": { source: "GLBX-20261113-578Q94WBNM/6b_front_1m.csv", levels: [1.3045, 1.3189, 1.3335, 1.343, 1.3478, 1.3652, 1.3862], excludeHours: [8, 9, 10, 11, 12, 13], tp1s: FX_TP1, pick: { sl: 25, tp1: 18, tp2: 75 } },
+  // 1.3045 dropped 01.12 at the trader's word. One trade in the year, on
+  // 21.11.25 — the first week of the data — for +300 $, and price never came
+  // back near it until this week. Keeping it cost nothing and earned 25 a
+  // month; it goes because he does not want to trade it, which is reason
+  // enough for a line he draws himself.
+  //
+  // 1.3262 added the same day, and it is the best line found all year:
+  // +120 $/month on twelve trades spread over December, March, April, June,
+  // September and October, and the pair's drawdown FALLS, 588 → 463.
+  // The profitable band is narrow — 1.3260 to 1.3276, sixteen ticks, with
+  // losses on both sides: 1.3254 is already −15 a month and 1.3284 is −121
+  // for 1106 of drawdown. 1.3274 earns more (+138) but costs 162 of drawdown
+  // and sits four ticks from the cliff. 1.3262 has the best gain of the
+  // low-drawdown group and four ticks of room beneath it.
+  // The numbers jump tick to tick inside the band (+120, +94, +70, +107), so
+  // part of the gap between 1.3262 and 1.3274 is luck. The band itself is
+  // not: sixteen profitable ticks ringed by losses describes a real level.
+  "6B": { source: "GLBX-20261113-578Q94WBNM/6b_front_1m.csv", levels: [1.3189, 1.3262, 1.3335, 1.343, 1.3478, 1.3652, 1.3862], excludeHours: [8, 9, 10, 11, 12, 13], tp1s: FX_TP1, pick: { sl: 25, tp1: 18, tp2: 75 } },
   // A 25-tick stop and a TP1 of 30 (2026-11-26), where a 12-tick stop and a
   // TP1 of 15 stood: 1,173 a month against 613, and the pair's drawdown down
   // from 1,350 to 1,075. The 12-tick stop was inside the euro's own noise —
