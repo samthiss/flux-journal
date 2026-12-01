@@ -67,6 +67,57 @@ async function uneOuverture(symbol: string, depuis: number): Promise<{ price: nu
 }
 
 /**
+ * L'amplitude d'une séance typique, en ticks : la médiane des trois derniers
+ * mois, lue sur des barres d'une heure.
+ *
+ * Trois mois en barres horaires passent là où trois mois en quarts d'heure
+ * sont refusés par Yahoo (422). Soixante-dix à quatre-vingts séances : assez
+ * pour une médiane, et elle ne bouge pas d'un jour à l'autre.
+ *
+ * Sert à séparer une zone qu'une journée peut atteindre d'une zone hors de
+ * portée. Null si la mesure échoue ou si l'historique est trop court : sans
+ * chiffre, aucun potentiel n'est promis.
+ */
+async function amplitudeTypique(symbol: string, tick: number): Promise<number | null> {
+  const y = YAHOO[symbol];
+  if (!y) return null;
+  try {
+    const r = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(y)}?interval=1h&range=3mo`, {
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; flux-journal)", Accept: "application/json" },
+      signal: AbortSignal.timeout(25000),
+      cache: "no-store",
+    });
+    if (!r.ok) return null;
+    const j = (await r.json()) as {
+      chart?: { result?: { timestamp?: number[]; indicators?: { quote?: { high?: (number | null)[]; low?: (number | null)[] }[] } }[] };
+    };
+    const res = j.chart?.result?.[0];
+    const ts = res?.timestamp ?? [];
+    const q = res?.indicators?.quote?.[0];
+    const par = new Map<string, [number, number]>();
+    for (let i = 0; i < ts.length; i++) {
+      const h = q?.high?.[i];
+      const l = q?.low?.[i];
+      if (typeof h !== "number" || typeof l !== "number") continue;
+      // +7 h décale la coupure de minuit UTC sur 17h Chicago.
+      const jour = new Date((ts[i] + 7 * 3600) * 1000).toISOString().slice(0, 10);
+      const a = par.get(jour);
+      if (!a) par.set(jour, [h, l]);
+      else {
+        a[0] = Math.max(a[0], h);
+        a[1] = Math.min(a[1], l);
+      }
+    }
+    const amplitudes = [...par.values()].filter(([h, l]) => h > l).map(([h, l]) => (h - l) / tick).sort((a, b) => a - b);
+    if (amplitudes.length < 20) return null;
+    return Math.round(amplitudes[Math.floor(amplitudes.length / 2)]);
+  } catch {
+    return null;
+  }
+}
+
+
+/**
  * Relève les ouvertures manquantes de la séance, une paire à la fois.
  *
  * Ne redemande jamais ce qui est déjà en base : l'ouverture ne bouge plus une
@@ -76,7 +127,7 @@ async function uneOuverture(symbol: string, depuis: number): Promise<{ price: nu
  *
  * Rend ce qui a été relevé, pour le journal du serveur.
  */
-export async function releverOuvertures(symbols: string[], day: string, maintenant: number): Promise<string[]> {
+export async function releverOuvertures(symbols: string[], day: string, maintenant: number, ticks: Record<string, number> = {}): Promise<string[]> {
   const depuis = debutDeSeance(day);
   if (maintenant < depuis) return [];
   const connues = new Set((await prisma.sessionOpen.findMany({ where: { day }, select: { symbol: true } })).map((o) => o.symbol));
@@ -88,17 +139,18 @@ export async function releverOuvertures(symbols: string[], day: string, maintena
     // le prochain passage réessaiera. Mieux vaut une exclusion manquée qu'une
     // exclusion inventée.
     if (typeof r === "string") continue;
-    await prisma.sessionOpen.create({ data: { symbol, day, price: r.price, at: r.at } });
-    faites.push(`${symbol} ${r.price}`);
+    const amplitude = ticks[symbol] ? await amplitudeTypique(symbol, ticks[symbol]) : null;
+    await prisma.sessionOpen.create({ data: { symbol, day, price: r.price, at: r.at, rangeTicks: amplitude } });
+    faites.push(`${symbol} ${r.price}${amplitude ? ` (séance typique ${amplitude} ticks)` : ""}`);
   }
   return faites;
 }
 
 /** Les ouvertures de la séance, par paire. */
-export async function ouvertures(day: string): Promise<Record<string, { price: number; at: Date }>> {
+export async function ouvertures(day: string): Promise<Record<string, { price: number; at: Date; rangeTicks: number | null }>> {
   const rows = await prisma.sessionOpen.findMany({ where: { day } });
-  const par: Record<string, { price: number; at: Date }> = {};
-  for (const r of rows) par[r.symbol] = { price: r.price, at: r.at };
+  const par: Record<string, { price: number; at: Date; rangeTicks: number | null }> = {};
+  for (const r of rows) par[r.symbol] = { price: r.price, at: r.at, rangeTicks: r.rangeTicks };
   return par;
 }
 

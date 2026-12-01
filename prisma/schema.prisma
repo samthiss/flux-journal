@@ -405,6 +405,20 @@ model SessionOpen {
    */
   seenUpTo DateTime?
 
+  /**
+   * L'amplitude d'une séance typique, en ticks : la médiane des trois derniers
+   * mois.
+   *
+   * Dit si une zone est atteignable aujourd'hui. Une zone à 400 ticks sur un
+   * marché qui en parcourt 50 par jour ne sera pas touchée ; à 60, elle peut
+   * l'être. Sans ce chiffre, le plan ne distingue pas « loin » de « hors de
+   * portée », et le trader regarde des lignes qui ne bougeront pas.
+   *
+   * Relevée avec l'ouverture, une fois par séance : une médiane sur soixante
+   * séances ne change pas d'une heure à l'autre.
+   */
+  rangeTicks Float?
+
   @@id([symbol, day])
 }
 

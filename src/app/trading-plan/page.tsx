@@ -75,6 +75,7 @@ export default async function TradingPlanPage() {
       fil={fil}
       couleurs={couleurs}
       ouvertures={Object.fromEntries(Object.entries(ouv).map(([k, v]) => [k, v.price]))}
+      amplitudes={Object.fromEntries(Object.entries(ouv).filter(([, v]) => v.rangeTicks !== null).map(([k, v]) => [k, v.rangeTicks as number]))}
       touchees={Object.fromEntries(
         Object.entries(touchees).map(([sym, zones]) => [
           sym,

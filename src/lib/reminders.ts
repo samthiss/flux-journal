@@ -122,7 +122,12 @@ export async function remindersTick(now = Date.now()) {
      * 17h : le premier passage de rappel qui suit la relève, et elle ne bouge
      * plus. Ce qui est déjà en base n'est jamais redemandé.
      */
-    const ouvertes = await releverOuvertures(pairs, day, now);
+    const ouvertes = await releverOuvertures(
+      pairs,
+      day,
+      now,
+      Object.fromEntries(plans.map((p) => [p.symbol, p.tick])),
+    );
     if (ouvertes.length) console.log("ouvertures relevées :", ouvertes.join(" · "));
 
     /**

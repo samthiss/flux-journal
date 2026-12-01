@@ -203,6 +203,7 @@ export default function TradingPlan({
   fil,
   couleurs,
   ouvertures,
+  amplitudes,
   touchees,
   prefs,
   pushInfo,
@@ -240,6 +241,15 @@ export default function TradingPlan({
    * paire dont l'ouverture n'a pas été lue — rien n'est alors écarté.
    */
   ouvertures: Record<string, number>;
+  /**
+   * L'amplitude d'une séance typique par paire, en ticks : la médiane des
+   * trois derniers mois.
+   *
+   * Sert à séparer « loin » de « hors de portée ». Absente pour une paire
+   * dont le relevé n'a pas abouti — ses zones lointaines restent alors
+   * simplement lointaines.
+   */
+  amplitudes: Record<string, number>;
   /**
    * Les zones déjà travaillées hors fenêtre, par paire puis par niveau.
    *
@@ -307,13 +317,10 @@ export default function TradingPlan({
    *
    * Toutes les 60 secondes : la source n'est relevée côté serveur que toutes
    * les quelques minutes, donc interroger plus souvent ne donnerait rien de
-   * neuf. On garde aussi la distance lue au tour précédent, pour dire si le
-   * marché s'approche ou s'éloigne — c'est ça qu'on regarde, pas le chiffre
-   * seul.
+   * neuf.
    */
   type Cote = { price: number; age: number; niveau: number; ticks: number; perimee: boolean };
   const [quotes, setQuotes] = useState<Record<string, Cote>>(quotesServeur);
-  const [avant, setAvant] = useState<Record<string, number>>({});
   useEffect(() => {
     let vivant = true;
     const lire = async () => {
@@ -322,14 +329,7 @@ export default function TradingPlan({
         if (!r.ok) return;
         const j = (await r.json()) as { quotes: Record<string, Cote> };
         if (!vivant) return;
-        setQuotes((vieux) => {
-          // La distance d'avant n'est retenue que si elle a changé : sinon,
-          // deux tours sans nouveau prix effaceraient le mouvement.
-          const bouges: Record<string, number> = {};
-          for (const [k, v] of Object.entries(j.quotes)) if (vieux[k] && vieux[k].ticks !== v.ticks) bouges[k] = vieux[k].ticks;
-          if (Object.keys(bouges).length) setAvant((a) => ({ ...a, ...bouges }));
-          return j.quotes;
-        });
+        setQuotes(j.quotes);
       } catch {
         // Sans conséquence : le tour suivant réessaiera, et l'âge affiché à
         // côté du prix dit déjà si la donnée a vieilli.
@@ -475,26 +475,12 @@ export default function TradingPlan({
       corps: <>{enCours.map((s) => `${s.p.symbol} ${s.ordre}`).join(" · ")}</>,
     });
 
-  /**
-   * La distance, et de quel côté elle va.
-   *
-   * « 70 ticks » ne dit pas si le marché vient ou s'en va ; « 70 ticks ▼ 54 »
-   * dit qu'il a gagné 54 ticks depuis la lecture d'avant. C'est le mouvement
-   * qu'on surveille, pas la photo.
-   */
-  const distance = (s: Statut) => {
-    const vieux = avant[s.p.symbol];
-    if (vieux === undefined || vieux === s.ticks) return `${s.ticks} ticks`;
-    const d = Math.abs(vieux) - s.ticks;
-    return `${s.ticks} ticks ${d > 0 ? "▼" : "▲"} ${Math.abs(d)}`;
-  };
-
   const chaud = [...par(0).filter((s) => !s.ordre), ...par(1).filter((s) => !s.attente)];
   if (chaud.length)
     rubriques.push({
       titre: "OPPORTUNITÉS",
       couleur: GAIN,
-      corps: <>{chaud.map((s) => `${s.p.symbol} (à ${distance(s)} de ${s.zone})`).join(" · ")}</>,
+      corps: <>{chaud.map((s) => `${s.p.symbol} (à ${s.ticks} ticks de ${s.zone})`).join(" · ")}</>,
     });
 
   const attente = par(1).filter((s) => s.attente);
@@ -513,8 +499,37 @@ export default function TradingPlan({
       corps: <>{skip.map((s) => `${s.p.symbol} ${s.zone}`).join(" · ")}</>,
     });
 
+  /**
+   * À portée d'une séance, sans l'être encore.
+   *
+   * Une zone à 400 ticks sur un marché qui en parcourt 50 par jour ne sera
+   * pas touchée aujourd'hui ; à 60, elle peut l'être. C'est la différence
+   * entre une ligne à surveiller et une ligne à oublier, et sans l'amplitude
+   * typique le plan les affichait pareil.
+   *
+   * Sans amplitude relevée pour une paire, elle reste dans LOIN : on ne
+   * promet pas un potentiel qu'on n'a pas mesuré.
+   */
   const loin = par(2);
-  if (loin.length) rubriques.push({ titre: "LOIN", couleur: DIM, corps: <>{loin.map((s) => `${s.p.symbol} (${distance(s)})`).join(" · ")}</> });
+  const atteignable = (s: Statut) => {
+    const a = amplitudes[s.p.symbol];
+    return a !== undefined && s.ticks <= a;
+  };
+  const potentiels = loin.filter(atteignable);
+  const horsPortee = loin.filter((s) => !atteignable(s));
+
+  if (potentiels.length)
+    rubriques.push({
+      titre: "POTENTIELS · À PORTÉE D'UNE SÉANCE TYPIQUE",
+      couleur: TXT,
+      corps: <>{potentiels.map((s) => `${s.p.symbol} ${s.zone} à ${s.ticks} ticks (séance typique ${amplitudes[s.p.symbol]})`).join(" · ")}</>,
+    });
+  if (horsPortee.length)
+    rubriques.push({
+      titre: "LOIN",
+      couleur: DIM,
+      corps: <>{horsPortee.map((s) => `${s.p.symbol} (${s.ticks} ticks${amplitudes[s.p.symbol] ? ` pour ${amplitudes[s.p.symbol]} de séance` : ""})`).join(" · ")}</>,
+    });
 
   const dormants = [...par(4), ...par(5)];
   if (dormants.length)
