@@ -454,62 +454,14 @@ export default function TradingPlan({
   statuts.sort((a, b) => a.rang - b.rang || a.p.symbol.localeCompare(b.p.symbol));
 
   /**
-   * Le résumé, par CE QUI SE PASSE plutôt que par paire.
+   * Les paires rangées par ce qui leur arrive, pour que LIVE puisse les
+   * afficher dans l'ordre de l'urgence.
    *
-   * Une ligne par paire se lisait en huit fois ; groupé, le trader voit d'un
-   * coup ce qui est jouable, ce qui est mort pour la journée et ce qui attend.
-   *
-   * Pas de news ici : elles ont leur panneau, et les fenêtres d'ordres les
-   * ont déjà retirées — une paire sous blackout n'apparaît pas en
-   * opportunité. Les redire doublait l'information sans rien ajouter.
+   * `par(rang)` donne un groupe, et les deux calculs qui suivent séparent ce
+   * qu'une séance typique peut atteindre de ce qui est hors de portée — c'est
+   * la différence entre une ligne à surveiller et une ligne à oublier.
    */
-  const rubriques: { titre: string; couleur: string; corps: React.ReactNode }[] = [];
-
   const par = (rang: number) => statuts.filter((s) => s.rang === rang);
-
-  const enCours = par(0).filter((s) => s.ordre);
-  if (enCours.length)
-    rubriques.push({
-      titre: "ORDRES",
-      couleur: GAIN,
-      corps: <>{enCours.map((s) => `${s.p.symbol} ${s.ordre}`).join(" · ")}</>,
-    });
-
-  const chaud = [...par(0).filter((s) => !s.ordre), ...par(1).filter((s) => !s.attente)];
-  if (chaud.length)
-    rubriques.push({
-      titre: "OPPORTUNITÉS",
-      couleur: GAIN,
-      corps: <>{chaud.map((s) => `${s.p.symbol} (à ${s.ticks} ticks de ${s.zone})`).join(" · ")}</>,
-    });
-
-  const attente = par(1).filter((s) => s.attente);
-  if (attente.length)
-    rubriques.push({
-      titre: "TOUCHÉES LA NUIT · EN ATTENTE DE RÉARMEMENT",
-      couleur: ORANGE,
-      corps: <>{attente.map((s) => `${s.p.symbol} ${s.zone} (${s.attente})`).join(" · ")}</>,
-    });
-
-  const skip = par(3);
-  if (skip.length)
-    rubriques.push({
-      titre: `MARCHÉ OUVERT À MOINS DE ${ECART_OUVERTURE_TICKS} TICKS · SKIP AUJOURD'HUI`,
-      couleur: DIM,
-      corps: <>{skip.map((s) => `${s.p.symbol} ${s.zone}`).join(" · ")}</>,
-    });
-
-  /**
-   * À portée d'une séance, sans l'être encore.
-   *
-   * Une zone à 400 ticks sur un marché qui en parcourt 50 par jour ne sera
-   * pas touchée aujourd'hui ; à 60, elle peut l'être. C'est la différence
-   * entre une ligne à surveiller et une ligne à oublier, et sans l'amplitude
-   * typique le plan les affichait pareil.
-   *
-   * Sans amplitude relevée pour une paire, elle reste dans LOIN : on ne
-   * promet pas un potentiel qu'on n'a pas mesuré.
-   */
   const loin = par(2);
   const atteignable = (s: Statut) => {
     const a = amplitudes[s.p.symbol];
@@ -518,39 +470,265 @@ export default function TradingPlan({
   const potentiels = loin.filter(atteignable);
   const horsPortee = loin.filter((s) => !atteignable(s));
 
-  if (potentiels.length)
-    rubriques.push({
-      titre: "POTENTIELS · À PORTÉE D'UNE SÉANCE TYPIQUE",
-      couleur: TXT,
-      corps: <>{potentiels.map((s) => `${s.p.symbol} ${s.zone} à ${s.ticks} ticks (séance typique ${amplitudes[s.p.symbol]})`).join(" · ")}</>,
-    });
-  if (horsPortee.length)
-    rubriques.push({
-      titre: "LOIN",
-      couleur: DIM,
-      corps: <>{horsPortee.map((s) => `${s.p.symbol} (${s.ticks} ticks${amplitudes[s.p.symbol] ? ` pour ${amplitudes[s.p.symbol]} de séance` : ""})`).join(" · ")}</>,
-    });
+  // ---- LIVE : ce qu'il y a à faire, dans l'ordre où ça se fait ----
 
-  const dormants = [...par(4), ...par(5)];
-  if (dormants.length)
-    rubriques.push({
-      titre: "RIEN À EN TIRER",
-      couleur: DIM,
-      corps: <>{dormants.map((s) => `${s.p.symbol} : ${s.dormant}`).join(" · ")}</>,
-    });
+  /** Le seuil sous lequel un ordre posé est sur le point d'être rempli. */
+  const IMMINENT_TK = 5;
 
-  /** Le résumé rendu, pour les deux mises en page. */
-  const listeStatuts = (compact: boolean) => (
-    <div style={{ display: "flex", flexDirection: "column", gap: compact ? 6 : 7 }}>
-      {rubriques.map((r) => (
-        <div key={r.titre}>
-          <div style={{ color: r.couleur, fontSize: 10.5, fontWeight: 700, letterSpacing: 0.3 }}>{r.titre}</div>
-          <div style={{ color: "#F0F0F0" }}>{r.corps}</div>
-        </div>
-      ))}
-      {!rubriques.length && <span style={{ color: DIM }}>Rien à signaler : aucune news, aucune paire à portée.</span>}
+  const section = (titre: string, couleur: string) => (
+    <div key={`s${titre}`} style={{ padding: "8px 10px 3px", fontSize: 10, fontWeight: 700, letterSpacing: 0.6, color: couleur }}>
+      {titre}
     </div>
   );
+  const ligne = (contenu: React.ReactNode, cle: string, fond?: string, liseré?: string) => (
+    <div
+      key={cle}
+      style={{
+        display: "grid",
+        gridTemplateColumns: "40px minmax(0, 1fr)",
+        gap: 10,
+        alignItems: "start",
+        padding: "9px 10px",
+        borderBottom: "1px solid #141414",
+        fontSize: 12.5,
+        background: fond,
+        boxShadow: liseré ? `inset 3px 0 0 ${liseré}` : undefined,
+      }}
+    >
+      {contenu}
+    </div>
+  );
+  const etiquette = (texte: string, fond: string, couleur = "#000") => (
+    <span style={{ fontSize: 10.5, fontWeight: 700, padding: "1px 6px", background: fond, color: couleur }}>{texte}</span>
+  );
+  const jauge = (part: number, couleur: string) => (
+    <span style={{ display: "inline-block", width: 110, height: 6, background: "#1A1A1A", position: "relative", verticalAlign: "middle" }}>
+      <span style={{ position: "absolute", inset: "0 auto 0 0", width: `${Math.max(2, Math.min(100, part))}%`, background: couleur, height: "100%" }} />
+    </span>
+  );
+  const reste = (min: number) => (min <= 0 ? "SORS MAINTENANT" : `RESTE ${Math.floor(min / 60)}h${String(min % 60).padStart(2, "0")}`);
+
+  /**
+   * Le panneau LIVE : les positions d'abord, puis ce qui peut être posé, puis
+   * ce qui est déjà chez le courtier, puis ce qui ne se fera pas aujourd'hui.
+   *
+   * L'ordre est celui de l'urgence et il ne change pas, pour qu'on sache où
+   * regarder sans lire les titres. Une section sans rien dedans ne s'affiche
+   * pas : une page qui montre des rubriques vides apprend à être survolée.
+   */
+  const listeStatuts = (compact: boolean) => {
+    const blocs: React.ReactNode[] = [];
+
+    // ---- En position ----
+    const enPosition = live.filter((o) => pairOf(o.symbol));
+    if (enPosition.length) {
+      blocs.push(section(`EN POSITION · ${enPosition.length} / ${MAX_POSITIONS}`, GAIN));
+      for (const o of enPosition) {
+        const p = pairOf(o.symbol)!;
+        const q = quotes[o.symbol];
+        const sens = o.side === "Long" ? 1 : -1;
+        const gain = q && !q.perimee ? Math.round(((q.price - o.entry) / p.tick) * sens) : null;
+        const f = o.filledAt ? new Date(o.filledAt).getTime() : null;
+        const fin = f ? exitAt(f) : null;
+        const min = fin ? Math.round((fin - now) / 60000) : null;
+        const part = f && fin && fin > f ? ((now - f) / (fin - f)) * 100 : 0;
+        blocs.push(
+          ligne(
+            <>
+              <span style={{ color: TXT, fontWeight: 700, fontSize: 13.5 }}>{o.symbol}</span>
+              <span>
+                <span style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  {etiquette(sideText(o.side), o.side === "Long" ? BUY : SELL)}
+                  <span style={{ color: TXT, fontWeight: 700 }}>{px(o.entry, o.symbol)}</span>
+                  {gain !== null && (
+                    <span style={{ fontWeight: 700, fontSize: 14, color: gain >= 0 ? GAIN : LOSS }}>
+                      {gain >= 0 ? "+" : "−"}
+                      {Math.abs(gain)} tk
+                    </span>
+                  )}
+                  {min !== null && (
+                    <span style={{ marginLeft: "auto", fontWeight: 700, fontSize: 13, color: min <= 15 ? LOSS : GAIN }}>{reste(min)}</span>
+                  )}
+                </span>
+                <span style={{ display: "block", fontSize: 11, marginTop: 3, color: DIM }}>
+                  <span style={{ color: LOSS }}>SL {px(o.sl, o.symbol)}</span> · <span style={{ color: GAIN }}>TP1 {px(o.tp1, o.symbol)}</span>
+                  {o.filledAt ? ` · rempli ${ctClock(new Date(o.filledAt).getTime())} CT` : ""}
+                </span>
+                {fin && (
+                  <span style={{ display: "block", fontSize: 11, marginTop: 5, color: DIM }}>
+                    SORTIE MAX <b style={{ color: ORANGE, fontSize: 12.5 }}>{ctClock(fin)} CT · {berClock(fin)} BER</b> {jauge(part, ORANGE)}
+                  </span>
+                )}
+              </span>
+            </>,
+            `pos${o.id}`,
+            undefined,
+            GAIN
+          )
+        );
+      }
+    }
+
+    // ---- À poser maintenant : les zones à portée, et ce que le journal en a fait ----
+    const aPoser = statuts.filter((s) => s.rang === 0 && !s.ordre && s.ticks <= MARGE_TICKS);
+    const prets = proposes.filter((o) => pairOf(o.symbol));
+    if (aPoser.length || prets.length) {
+      blocs.push(section(`À POSER MAINTENANT · PRIX À MOINS DE ${MARGE_TICKS} TK`, GAIN));
+      blocs.push(
+        <div key="avert" style={{ margin: "2px 10px 6px", padding: "6px 8px", border: "1px solid #4A3410", background: "#140F05", color: "#E6C79A", fontSize: 11, lineHeight: 1.45 }}>
+          ⚠ Prix différé d&apos;une dizaine de minutes : vérifie le prix réel dans VolFix avant de poser, la zone a peut-être déjà été touchée.
+        </div>
+      );
+      for (const o of prets) {
+        const p = pairOf(o.symbol)!;
+        const q = quotes[o.symbol];
+        const d = q && !q.perimee ? Math.abs(Math.round((o.entry - q.price) / p.tick)) : null;
+        blocs.push(
+          ligne(
+            <>
+              <span style={{ color: TXT, fontWeight: 700, fontSize: 13.5 }}>{o.symbol}</span>
+              <span>
+                <span style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  {etiquette(o.side === "Long" ? "ACHAT" : "VENTE", o.side === "Long" ? BUY : SELL)}
+                  <span style={{ color: TXT, fontWeight: 700 }}>{px(o.entry, o.symbol)}</span>
+                  {d !== null && <span style={{ fontWeight: 700, fontSize: 14, color: GAIN }}>à {d} tk</span>}
+                  <span style={{ marginLeft: "auto" }}>{etiquette("● À CONFIRMER", GAIN)}</span>
+                </span>
+                <span style={{ display: "block", fontSize: 11, marginTop: 3, color: DIM }}>
+                  <span style={{ color: LOSS }}>SL {px(o.sl, o.symbol)}</span> · <span style={{ color: GAIN }}>TP1 {px(o.tp1, o.symbol)}{o.tp2 ? ` · TP2 ${px(o.tp2, o.symbol)}` : ""}</span>
+                </span>
+                <span style={{ display: "block", fontSize: 11, marginTop: 3, color: DIM }}>
+                  zone {px(o.level, o.symbol)} · trait {NOMS[(o.lineColor as Couleur) ?? couleurDuNiveau(p.levels, o.level, couleurs[o.symbol])]}
+                </span>
+                <span style={{ display: "flex", gap: 6, marginTop: 8 }}>
+                  <button type="button" disabled={pending} onClick={() => act(() => confirmPlanOrder(o.id))} style={{ ...btn(o.side === "Long" ? BUY : SELL, true), fontSize: 11.5, padding: "5px 12px" }}>
+                    CONFIRMER
+                  </button>
+                  <button type="button" disabled={pending} onClick={() => act(() => refusePlanOrder(o.id))} style={{ ...btn("#999"), fontSize: 11.5, padding: "5px 12px" }}>
+                    IGNORER
+                  </button>
+                </span>
+              </span>
+            </>,
+            `prep${o.id}`,
+            "#0E1F14",
+            GAIN
+          )
+        );
+      }
+      for (const s of aPoser) {
+        const m = marcheView(s.p);
+        blocs.push(
+          ligne(
+            <>
+              <span style={{ color: TXT, fontWeight: 700, fontSize: 13.5 }}>{s.p.symbol}</span>
+              <span>
+                <span style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  <span style={{ color: TXT, fontWeight: 700 }}>zone {s.zone}</span>
+                  <span style={{ fontWeight: 700, fontSize: 14, color: GAIN }}>à {s.ticks} tk</span>
+                  <span style={{ marginLeft: "auto" }}>{jauge(100 - (s.ticks / MARGE_TICKS) * 70, GAIN)}</span>
+                </span>
+                {m?.poser && (
+                  <span style={{ display: "flex", gap: 6, marginTop: 8 }}>
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={() => act(() => addPlanOrder(day, s.p.symbol, m.poser!.niveau, m.poser!.side))}
+                      style={{ ...btn(m.poser.side === "Long" ? BUY : SELL, true), fontSize: 11.5, padding: "5px 12px" }}
+                    >
+                      {m.poser.libelle}
+                    </button>
+                  </span>
+                )}
+              </span>
+            </>,
+            `chaud${s.p.symbol}`,
+            "#0E1F14",
+            GAIN
+          )
+        );
+      }
+    }
+
+    // ---- Ordres posés, chez le courtier ----
+    const chezLeCourtier = posed.filter((o) => o.day === day && pairOf(o.symbol));
+    if (chezLeCourtier.length) {
+      blocs.push(section(dayOver ? "ORDRES POSÉS · À RETIRER" : "ORDRES POSÉS", dayOver ? LOSS : DIM));
+      for (const o of chezLeCourtier) {
+        const p = pairOf(o.symbol)!;
+        const q = quotes[o.symbol];
+        const d = q && !q.perimee ? Math.abs(Math.round((o.entry - q.price) / p.tick)) : null;
+        const imminent = d !== null && d <= IMMINENT_TK;
+        const r = pullOf(o);
+        blocs.push(
+          ligne(
+            <>
+              <span style={{ color: TXT, fontWeight: 700, fontSize: 13.5 }}>{o.symbol}</span>
+              <span>
+                <span style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  {etiquette("POSÉ", BUY)}
+                  <span style={{ color: TXT, fontWeight: 700 }}>{px(o.entry, o.symbol)}</span>
+                  {d !== null && (
+                    <span style={{ fontWeight: imminent ? 700 : 500, fontSize: imminent ? 14 : 12.5, color: imminent ? ORANGE : DIM }}>à {d} tk</span>
+                  )}
+                  <span style={{ marginLeft: "auto" }}>
+                    {dayOver ? etiquette("RETIRER MAINTENANT", LOSS, "#FFF") : imminent ? etiquette("● IMMINENT", ORANGE) : d !== null ? jauge(100 - d, BUY) : null}
+                  </span>
+                </span>
+                {r && !r.next && (
+                  <span style={{ display: "block", fontSize: 11, marginTop: 3, color: ORANGE }}>
+                    à retirer à {ctClock(r.at)} CT · {berClock(r.at)} BER{r.why ? ` (${r.why})` : ""}
+                  </span>
+                )}
+              </span>
+            </>,
+            `pose${o.id}`,
+            imminent || dayOver ? "#1F1608" : undefined,
+            imminent || dayOver ? ORANGE : undefined
+          )
+        );
+      }
+    }
+
+    // ---- Ce qui ne se fera pas, ou pas maintenant ----
+    const petit = (titre: string, couleur: string, lignes: React.ReactNode) => {
+      blocs.push(section(titre, couleur));
+      blocs.push(
+        <div key={`p${titre}`} style={{ padding: "0 10px 8px", fontSize: 11.5, color: "#F0F0F0", lineHeight: 1.5 }}>
+          {lignes}
+        </div>
+      );
+    };
+    const attente = par(1).filter((s) => s.attente);
+    if (attente.length) petit("TOUCHÉES HORS FENÊTRE · EN ATTENTE DE RÉARMEMENT", ORANGE, attente.map((s) => `${s.p.symbol} ${s.zone} (${s.attente})`).join(" · "));
+    const skip = par(3);
+    if (skip.length) petit(`SKIP AUJOURD'HUI · OUVERT À MOINS DE ${ECART_OUVERTURE_TICKS} TK DE LA ZONE`, DIM, skip.map((s) => `${s.p.symbol} ${s.zone}`).join(" · "));
+    if (potentiels.length)
+      petit(
+        "POURRAIT ATTEINDRE LA ZONE AUJOURD'HUI",
+        ORANGE,
+        potentiels.map((s) => `${s.p.symbol} ${s.zone} à ${s.ticks} tk (séance typique ${amplitudes[s.p.symbol]})`).join(" · ")
+      );
+    if (horsPortee.length)
+      petit("LOIN · HORS DE PORTÉE AUJOURD'HUI", DIM, horsPortee.map((s) => `${s.p.symbol} ${s.ticks} tk${amplitudes[s.p.symbol] ? ` pour ${amplitudes[s.p.symbol]} de séance` : ""}`).join(" · "));
+    const dormants = [...par(4), ...par(5)];
+    if (dormants.length) petit("RIEN À EN TIRER", DIM, dormants.map((s) => `${s.p.symbol} : ${s.dormant}`).join(" · "));
+
+    return (
+      <div style={{ display: "flex", flexDirection: "column", fontSize: compact ? 12 : 12.5 }}>
+        {/* La journée finie barre tout le reste : le dire en haut, en rouge. */}
+        {dayOver && (
+          <div role="alert" style={{ padding: "9px 10px", background: "#3A0D0D", color: "#FF6B6B", fontSize: 12, fontWeight: 700, borderBottom: "1px solid #5A1A1A", lineHeight: 1.45 }}>
+            ⛔ PLUS D&apos;ORDRE AUJOURD&apos;HUI · limite {DAY_LIMIT} $ atteinte ({money(dayPnl)})
+            <span style={{ display: "block", fontSize: 11, fontWeight: 500, color: "#E6A0A0" }}>
+              Retire tes ordres posés. Les positions ouvertes se gèrent jusqu&apos;au bout.
+            </span>
+          </div>
+        )}
+        {blocs.length ? blocs : <span style={{ color: DIM, padding: "12px 10px" }}>Aucune paire à portée, rien en position.</span>}
+      </div>
+    );
+  };
 
   /**
    * Ce qu'il y a à dire d'une zone, et de quelle couleur le dire.
@@ -1057,7 +1235,9 @@ export default function TradingPlan({
       ...(p.tp2 ? [["TP2", "TP1 + TP2", GAIN]] : []),
     ] as [Outcome, string, string][];
   const fillOrder = (o: PlanOrderRow) => {
-    const t = draft(o.id).time ? berlinToday(draft(o.id).time!, Date.now()) : Date.now();
+    // L'horloge de la page plutôt que Date.now() : elle bat à la minute, c'est
+    // la précision d'une heure de remplissage, et elle reste pure au rendu.
+    const t = draft(o.id).time ? berlinToday(draft(o.id).time!, now) : now;
     act(() => fillPlanOrder(o.id, new Date(t).toISOString()));
   };
   const deviceControls = (
@@ -1501,7 +1681,7 @@ export default function TradingPlan({
           {/* Le résumé d'abord, les news dessous : ce qu'il faut faire,
               puis ce qui peut l'empêcher. */}
         <Panel title="◆ LIVE · OÙ EST LE MARCHÉ" right="PRIX DIFFÉRÉ ~10 MIN · RELU CHAQUE MINUTE" style={{ borderColor: "#4A3410" }}>
-          <div style={{ padding: "10px 12px", lineHeight: 1.6, fontSize: 12.5, color: "#F0F0F0" }}>{listeStatuts(false)}</div>
+          {listeStatuts(false)}
         </Panel>
           <Panel title="NEWS DU JOUR" right={<StarFilter stars={stars} toggle={toggleStars} />} style={{ borderColor: "#4A3410" }}>
             <div style={{ display: "grid", gridTemplateColumns: "44px 44px 36px 1fr 36px", gap: 8, padding: "5px 10px", color: DIM, fontSize: 10.5, borderBottom: "1px solid #2E2E2E" }}>
@@ -1704,7 +1884,7 @@ export default function TradingPlan({
             >
               {summaryOpen ? "▾" : "▸"} ◆ LIVE · OÙ EST LE MARCHÉ
             </button>
-            {summaryOpen && <div style={{ padding: "10px 12px", fontSize: 12, lineHeight: 1.6, color: "#F0F0F0" }}>{listeStatuts(true)}</div>}
+            {summaryOpen && listeStatuts(true)}
           </section>
 
           <MobileHead title="PAIRES" right="TOUCHE UN PRIX = ORDRE" />
