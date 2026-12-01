@@ -291,6 +291,15 @@ export default function TradingPlan({
   const [whyOpen, setWhyOpen] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [closing, setClosing] = useState<string | null>(null);
+  /**
+   * L'ordre dont on est en train de saisir l'heure de remplissage.
+   *
+   * Le champ d'heure était affiché en permanence sur chaque ordre posé, alors
+   * qu'il ne sert qu'au moment du remplissage — et il occupait la place d'un
+   * geste qu'on ne fait qu'une fois. Maintenant on clique REMPLI, et l'heure
+   * est demandée ensuite.
+   */
+  const [filling, setFilling] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, { time?: string; trail?: string; other?: string }>>({});
   const draft = (id: string) => drafts[id] ?? {};
   const setDraft = (id: string, patch: { time?: string; trail?: string; other?: string }) => setDrafts((d) => ({ ...d, [id]: { ...d[id], ...patch } }));
@@ -965,19 +974,37 @@ export default function TradingPlan({
                   </div>
                 )}
 
-                {st === "pending" && (
-                  <>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10 }}>
-                      <input type="time" aria-label="Heure de remplissage (Berlin)" value={draft(o.id).time ?? ""} onChange={(e) => setDraft(o.id, { time: e.target.value })} style={{ ...input, flex: 1, fontSize: 14, padding: 8 }} />
-                      <button type="button" disabled={pending} onClick={() => fillOrder(o)} style={{ ...btn(ORANGE, true), fontSize: 13, padding: "10px 16px" }}>
-                        REMPLI
-                      </button>
-                      <button type="button" disabled={pending} aria-label="Annuler l'ordre" onClick={() => act(() => removePlanOrder(o.id))} style={{ ...btn("#999"), fontSize: 13, padding: "9px 12px" }}>
-                        ✕
+                {st === "pending" && filling !== o.id && (
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10 }}>
+                    <button type="button" disabled={pending} onClick={() => setFilling(o.id)} style={{ ...btn(ORANGE, true), fontSize: 13, padding: "10px 16px", flex: 1 }}>
+                      REMPLI
+                    </button>
+                    <button type="button" disabled={pending} aria-label="Annuler l'ordre" onClick={() => act(() => removePlanOrder(o.id))} style={{ ...btn("#999"), fontSize: 13, padding: "9px 12px" }}>
+                      ✕
+                    </button>
+                  </div>
+                )}
+
+                {st === "pending" && filling === o.id && (
+                  <div style={{ marginTop: 10, padding: 10, background: "#0D0D0D" }}>
+                    <div style={{ fontSize: 11, color: ORANGE, fontWeight: 700, marginBottom: 8 }}>À QUELLE HEURE ?</div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <input
+                        type="time"
+                        aria-label="Heure de remplissage (Berlin)"
+                        value={draft(o.id).time ?? ""}
+                        onChange={(e) => setDraft(o.id, { time: e.target.value })}
+                        style={{ ...input, flex: 1, fontSize: 14, padding: 8 }}
+                      />
+                      <button type="button" disabled={pending} onClick={() => { fillOrder(o); setFilling(null); }} style={{ ...btn(ORANGE, true), fontSize: 13, padding: "10px 16px" }}>
+                        OK
                       </button>
                     </div>
                     <div style={{ color: DIM, fontSize: 10, marginTop: 4 }}>Heure de Berlin · vide = maintenant</div>
-                  </>
+                    <button type="button" onClick={() => setFilling(null)} style={{ ...btn("#999"), width: "100%", marginTop: 8, padding: 7 }}>
+                      RETOUR
+                    </button>
+                  </div>
                 )}
 
                 {st === "filled" && v.exit && (
