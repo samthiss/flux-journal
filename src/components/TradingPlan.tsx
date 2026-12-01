@@ -987,12 +987,14 @@ export default function TradingPlan({
                 {st === "proposed" && (
                   <div style={{ marginTop: 10 }}>
                     <div style={{ fontSize: 11, color: "#A8A8A8", marginBottom: 6 }}>Préparé par le journal, rien n&apos;est envoyé.</div>
-                    <div style={{ display: "flex", gap: 8 }}>
-                      <button type="button" disabled={pending} onClick={() => act(() => confirmPlanOrder(o.id))} style={{ ...btn(o.side === "Long" ? BUY : SELL, true), fontSize: 14, padding: "11px 14px", flex: 1 }}>
-                        CONFIRMER
+                    {/* Même taille que partout ailleurs sur une carte : le geste
+                        le plus engageant ne doit pas être le plus gros bouton. */}
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      <button type="button" disabled={pending} onClick={() => act(() => confirmPlanOrder(o.id))} style={{ ...btn(o.side === "Long" ? BUY : SELL, true), fontSize: 11.5, padding: "5px 12px" }}>
+                        POSÉ ✓
                       </button>
-                      <button type="button" disabled={pending} aria-label="Refuser l&apos;ordre préparé" onClick={() => act(() => refusePlanOrder(o.id))} style={{ ...btn("#999"), fontSize: 13, padding: "10px 14px" }}>
-                        ✕
+                      <button type="button" disabled={pending} onClick={() => act(() => refusePlanOrder(o.id))} style={{ ...btn("#999"), fontSize: 11.5, padding: "5px 12px" }}>
+                        IGNORER
                       </button>
                     </div>
                   </div>
@@ -1030,12 +1032,12 @@ export default function TradingPlan({
                         onChange={(e) => setDraft(o.id, { time: e.target.value })}
                         style={{ ...input, flex: 1, fontSize: 14, padding: 8 }}
                       />
-                      <button type="button" disabled={pending} onClick={() => { fillOrder(o); setFilling(null); }} style={{ ...btn(ORANGE, true), fontSize: 13, padding: "10px 16px" }}>
+                      <button type="button" disabled={pending} onClick={() => { fillOrder(o); setFilling(null); }} style={{ ...btn(ORANGE, true), fontSize: 11.5, padding: "5px 12px" }}>
                         OK
                       </button>
                     </div>
                     <div style={{ color: DIM, fontSize: 10, marginTop: 4 }}>Heure de Berlin · vide = maintenant</div>
-                    <button type="button" onClick={() => setFilling(null)} style={{ ...btn("#999"), width: "100%", marginTop: 8, padding: 7 }}>
+                    <button type="button" onClick={() => setFilling(null)} style={{ ...btn("#999"), marginTop: 8, fontSize: 11.5, padding: "5px 12px" }}>
                       RETOUR
                     </button>
                   </div>
@@ -1055,12 +1057,12 @@ export default function TradingPlan({
                     <div style={{ color: DIM, fontSize: 10, marginTop: 4 }}>
                       {ctClock(v.exit.at)} CT · {v.exit.note}
                     </div>
-                    <div style={{ display: "flex", gap: 6, marginTop: 10 }}>
-                      <button type="button" disabled={pending} onClick={() => act(() => unfillPlanOrder(o.id))} style={{ ...btn("#777"), fontSize: 12, padding: 10 }}>
-                        PAS REMPLI
+                    <div style={{ display: "flex", gap: 6, marginTop: 10, flexWrap: "wrap" }}>
+                      <button type="button" onClick={() => setClosing(o.id)} style={{ ...btn(ORANGE, true), fontSize: 11.5, padding: "5px 12px" }}>
+                        SORTI…
                       </button>
-                      <button type="button" onClick={() => setClosing(o.id)} style={{ ...btn(ORANGE), flex: 1, fontSize: 13, padding: 10 }}>
-                        JE SUIS SORTI…
+                      <button type="button" disabled={pending} onClick={() => act(() => unfillPlanOrder(o.id))} style={{ ...btn("#999"), fontSize: 11.5, padding: "5px 12px" }}>
+                        PAS REMPLI
                       </button>
                     </div>
                   </div>
