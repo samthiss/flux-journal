@@ -519,6 +519,45 @@ export default function TradingPlan({
     </div>
   );
 
+  /**
+   * Ce qu'il y a à dire d'une zone, et de quelle couleur le dire.
+   *
+   * Trois cas, et un seul à la fois : écartée pour la journée, en attente de
+   * réarmement, ou à portée du marché. Le reste du temps, rien — une ligne
+   * qui n'a rien à dire doit se sauter des yeux.
+   *
+   * La distance se recalcule à chaque cotation relue, donc elle vit avec
+   * LIVE : c'est la même source, lue au même moment.
+   */
+  const etatZone = (p: PairPlan, L: number) => {
+    const ecartee = ecarteeParLOuverture(ouvertures[p.symbol], L, p.tick);
+    const usee = touchees[p.symbol]?.[String(L)];
+    const enAttente = !ecartee && consommee(usee?.ecart);
+    const q = quotes[p.symbol];
+    const ticks = q && !q.perimee ? Math.abs(Math.round((q.price - L) / p.tick)) : null;
+    const proche = ticks !== null && !ecartee && !enAttente && ticks <= p.sl;
+
+    if (ecartee)
+      return {
+        ecartee, enAttente, proche: false,
+        couleur: DIM,
+        note: `écartée aujourd'hui · la séance a ouvert à moins de ${ECART_OUVERTURE_TICKS} ticks`,
+      };
+    if (enAttente)
+      return {
+        ecartee, enAttente, proche: false,
+        couleur: ORANGE,
+        note: `en attente · touchée à ${new Date(usee!.at).toLocaleTimeString("fr-FR", { timeZone: "America/Chicago", hour: "2-digit", minute: "2-digit" })} CT, éloignée de ${Math.round(usee!.ecart)} ticks sur ${REARME_TICKS}`,
+      };
+    if (proche)
+      return {
+        ecartee, enAttente, proche: true,
+        couleur: ticks! <= MARGE_TICKS ? GAIN : TXT,
+        note: `à ${ticks} ticks de la zone${ticks! <= MARGE_TICKS ? " · ordre imminent" : ""}`,
+      };
+    return { ecartee, enAttente, proche: false, couleur: DIM, note: null as string | null };
+  };
+
   // ---- Device and prefs ----
   const sup = useSyncExternalStore(noop, support, () => "server" as Support);
   const [sub, setSub] = useState<PushSubscription | null | undefined>(undefined);
@@ -1270,16 +1309,7 @@ export default function TradingPlan({
                             const o = orderPrices(p, L);
                             // La séance a ouvert dessus : écartée pour la
                             // journée, et la pose automatique l'ignore déjà.
-                            const ecartee = ecarteeParLOuverture(ouvertures[p.symbol], L, p.tick);
-                            // Travaillée la nuit, ou à une heure écartée, sans
-                            // que le prix s'en éloigne : consommée.
-                            const usee = touchees[p.symbol]?.[String(L)];
-                            // Deux états bien distincts : écartée par
-                            // l'ouverture, c'est pour la journée ; touchée hors
-                            // fenêtre, c'est une attente qui peut se lever dans
-                            // l'heure. Les afficher pareil ferait renoncer à
-                            // une zone qui va revenir.
-                            const enAttente = !ecartee && consommee(usee?.ecart);
+                            const { ecartee, enAttente, proche, couleur, note } = etatZone(p, L);
                             const zone = (side: "Long" | "Short") => {
                               const q = side === "Long" ? o.buy : o.sell;
                               const has = hasOrder(p.symbol, L, side);
@@ -1317,14 +1347,20 @@ export default function TradingPlan({
                             return (
                               <div
                                 key={L}
-                                title={
-                                  ecartee
-                                    ? `Séance ouverte à moins de ${ECART_OUVERTURE_TICKS} ticks de cette zone : écartée pour la journée.`
-                                    : enAttente
-                                      ? `Touchée hors fenêtre à ${new Date(usee!.at).toLocaleTimeString("fr-FR", { timeZone: "America/Chicago", hour: "2-digit", minute: "2-digit" })} Chicago. En attente : le prix doit s'en éloigner de ${REARME_TICKS} ticks, il en est à ${Math.round(usee!.ecart)}.`
-                                      : undefined
-                                }
-                                style={{ display: "grid", gridTemplateColumns: "10px 84px minmax(0, 1fr) 12px minmax(0, 1fr)", gap: 8, alignItems: "center", padding: "2px 0", opacity: ecartee ? 0.4 : enAttente ? 0.75 : 1 }}
+                                title={note ?? undefined}
+                                style={{
+                                  display: "grid",
+                                  gridTemplateColumns: "10px 84px minmax(0, 1fr) 12px minmax(0, 1fr)",
+                                  gap: 8,
+                                  alignItems: "center",
+                                  padding: "2px 0",
+                                  opacity: ecartee ? 0.4 : enAttente ? 0.75 : 1,
+                                  // La ligne entière passe au vert quand le
+                                  // marché est à portée : c'est ce qu'on
+                                  // cherche en parcourant la liste.
+                                  background: proche && couleur === GAIN ? "#0C1A10" : undefined,
+                                  boxShadow: proche && couleur === GAIN ? `inset 3px 0 0 ${GAIN}` : undefined,
+                                }}
                               >
                                 {/*
                                   La couleur du trait à tracer sur la chart pour
@@ -1349,15 +1385,18 @@ export default function TradingPlan({
                                     </button>
                                   );
                                 })()}
-                                <span style={{ color: TXT, fontWeight: 700, textDecoration: ecartee ? "line-through" : undefined }}>
+                                <span style={{ color: ecartee ? DIM : proche && couleur === GAIN ? GAIN : TXT, fontWeight: 700, textDecoration: ecartee ? "line-through" : undefined }}>
                                   {px(L, p.symbol)}
-                                  {enAttente && (
-                                    <span style={{ color: ORANGE, fontWeight: 400, fontSize: 10 }}> ⏸ {Math.round(usee!.ecart)}/{REARME_TICKS}</span>
-                                  )}
                                 </span>
                                 {zone("Long")}
                                 <span />
                                 {zone("Short")}
+                                {/* La raison occupe la largeur sous la ligne :
+                                    pourquoi la zone est morte, ou à combien le
+                                    marché en est. */}
+                                {note && (
+                                  <span style={{ gridColumn: "2 / -1", color: couleur, fontSize: 10.5, paddingBottom: 2 }}>{note}</span>
+                                )}
                               </div>
                             );
                           })}
@@ -1686,9 +1725,7 @@ export default function TradingPlan({
                       // pour la journée par l'ouverture, ou en attente d'un
                       // éloignement. Les montrer ici aussi, parce que c'est ce
                       // rendu-là qu'on lit sur le téléphone.
-                      const ecartee = ecarteeParLOuverture(ouvertures[p.symbol], L, p.tick);
-                      const usee = touchees[p.symbol]?.[String(L)];
-                      const enAttente = !ecartee && consommee(usee?.ecart);
+                      const { ecartee, enAttente, proche, couleur, note } = etatZone(p, L);
                       const couleurZone = couleurDuNiveau(p.levels, L, couleurs[p.symbol]);
                       const card = (side: "Long" | "Short") => {
                         const q = side === "Long" ? o.buy : o.sell;
@@ -1728,14 +1765,19 @@ export default function TradingPlan({
                         );
                       };
                       return (
-                        <div key={L} style={{ opacity: ecartee ? 0.4 : enAttente ? 0.75 : 1 }}>
-                          <div style={{ fontSize: 11, color: TXT, fontWeight: 700, marginBottom: 4, display: "flex", alignItems: "center", gap: 6 }}>
+                        <div
+                          key={L}
+                          style={{
+                            opacity: ecartee ? 0.4 : enAttente ? 0.75 : 1,
+                            background: proche && couleur === GAIN ? "#0C1A10" : undefined,
+                            boxShadow: proche && couleur === GAIN ? `inset 3px 0 0 ${GAIN}` : undefined,
+                            padding: proche && couleur === GAIN ? "4px 6px" : undefined,
+                          }}
+                        >
+                          <div style={{ fontSize: 11, color: ecartee ? DIM : proche && couleur === GAIN ? GAIN : TXT, fontWeight: 700, marginBottom: 4, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                             <span style={{ width: 18, height: 3, background: TEINTES[couleurZone], flexShrink: 0 }} />
                             <span style={{ textDecoration: ecartee ? "line-through" : undefined }}>ZONE {px(L, p.symbol)}</span>
-                            {ecartee && <span style={{ color: DIM, fontWeight: 400, fontSize: 10 }}>ouverture</span>}
-                            {enAttente && (
-                              <span style={{ color: ORANGE, fontWeight: 400, fontSize: 10 }}>⏸ {Math.round(usee!.ecart)}/{REARME_TICKS}</span>
-                            )}
+                            {note && <span style={{ color: couleur, fontWeight: 400, fontSize: 10 }}>{note}</span>}
                           </div>
                           <div style={{ display: "flex", gap: 6 }}>
                             {card("Long")}
