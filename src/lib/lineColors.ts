@@ -23,7 +23,7 @@
  * de l'interface. Les noms sont ceux que `bot.py` reconnaît dans le signal —
  * les changer ici sans les changer là-bas ferait refuser le signal.
  */
-export const COULEURS = ["MAGENTA", "JAUNE", "BRUN"] as const;
+export const COULEURS = ["JAUNE", "MAGENTA", "BRUN"] as const;
 export type Couleur = (typeof COULEURS)[number];
 
 /** Ce qu'on en montre : le mot, et de quoi le peindre à l'écran. */
@@ -61,7 +61,10 @@ export const NOMS: Record<Couleur, string> = {
 export function couleurDuNiveau(niveaux: number[], niveau: number, choisies?: Choisies): Couleur {
   const main = choisies?.[cle(niveau)];
   if (main && (COULEURS as readonly string[]).includes(main)) return main as Couleur;
-  const tries = [...niveaux].sort((a, b) => a - b);
+  // Du HAUT vers le bas : la zone la plus haute est jaune, la suivante
+  // magenta, puis brune, et ainsi de suite. C'est l'ordre dans lequel le
+  // trader lit sa chart, et compter depuis le bas lui donnait l'inverse.
+  const tries = [...niveaux].sort((a, b) => b - a);
   const i = tries.findIndex((l) => l === niveau);
   return COULEURS[(i < 0 ? 0 : i) % COULEURS.length];
 }
