@@ -20,6 +20,6 @@ export const PAIRS: Record<
   "6N": { source: "GLBX-20261113-6B8HPAQ9AC", levels: [0.59885, 0.593, 0.57795, 0.57165, 0.57, 0.56495, 0.55965], excludeHours: [2, 7, 8], tp1s: [], pick: { sl: 25, tp1: 20, tp2: 130 } },
   "6C": { source: "GLBX-20261114-XT3UQKQJN8", levels: [0.7078, 0.70965, 0.71235, 0.71705, 0.7196, 0.7269, 0.72975], excludeHours: [], tp1s: [], pick: { sl: 25, tp1: 20, tp2: 55 } },
   ZN: { source: "GLBX-20261114-5455U3L7DB", levels: [104.203125, 104.765625, 105.859375, 106.46875, 107.4375, 108.03125, 108.828125, 109.984375, 111.4375, 112.078125], excludeHours: [], tp1s: [3, 5, 8, 10, 15, 20], pick: { sl: 12, tp1: 5, tp2: 30 } },
-  ZS: { source: "GLBX-20261113-JL6JCCMRCH.zip", levels: [1154.25, 1199, 1229.5, 1294.75, 1329.75], excludeHours: [2, 3, 4, 5, 6, 7], tp1s: [], pick: { sl: 12, tp1: 10, tp2: 45 }, offset: -7 },
+  ZS: { source: "GLBX-20261113-JL6JCCMRCH.zip", levels: [1154.25, 1199, 1229.5, 1238.75, 1294.75, 1329.75], excludeHours: [2, 3, 4, 5, 6, 7], tp1s: [], pick: { sl: 12, tp1: 10, tp2: 45 }, offset: -7 },
   ZW: { source: "GLBX-20261113-P985XH3AXW.zip", levels: [505.25, 575, 606.5, 634.5, 680.25, 710.5], excludeHours: [8], tp1s: [], pick: { sl: 15, tp1: 5, tp2: 40 } },
 };

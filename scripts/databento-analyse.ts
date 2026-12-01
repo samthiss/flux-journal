@@ -147,7 +147,18 @@ const PAIRS: Record<string, { source: string; levels: number[]; excludeHours: nu
   // beyond the level (eight, one tick early as on every pair), and only in the grains' day session —
   // 8h–14h, the hours before it kept out. Under the 15-tick approach rule
   // every stop and TP1 tried there made money, on both parts of the year.
-  ZS: { source: "GLBX-20261113-JL6JCCMRCH.zip", levels: [1154.25, 1199, 1229.5, 1294.75, 1329.75], excludeHours: [2, 3, 4, 5, 6, 7], tp1s: GRAIN_TP1, pick: { sl: 12, tp1: 10, tp2: 45 }, offset: -7 },
+  //
+  // 1238.75 added 01.12: +64 $/month on three trades (22.07, 21.10, 30.10)
+  // and not a dollar of drawdown — 450 before and after. Thirty-seven ticks
+  // clear of 1229.50, so beyond the 30-tick rearm and never in its shadow.
+  // The trader read a November resistance and placed it at 1236.75, which
+  // with the seven-tick overshoot waits at 1238.50: a price November only
+  // reached at 19h26, outside the grains' hours. Every line from 1230 to
+  // 1242 was tried one at a time; 1231.50 took more trades but only 42 of
+  // them were the book's — eight ticks from 1229.50, it robs its neighbour —
+  // and moving 1229.50 itself cost drawdown in every variant (450 → 750
+  // or 1013).
+  ZS: { source: "GLBX-20261113-JL6JCCMRCH.zip", levels: [1154.25, 1199, 1229.5, 1238.75, 1294.75, 1329.75], excludeHours: [2, 3, 4, 5, 6, 7], tp1s: GRAIN_TP1, pick: { sl: 12, tp1: 10, tp2: 45 }, offset: -7 },
   // Set by the trader: TP1 at 5 with a 15-tick stop, the runner trailed at
   // 5 — wins five trades in six, where 40 relied on a handful of runs a year.
   ZW: { source: "GLBX-20261113-P985XH3AXW.zip", levels: [505.25, 575, 606.5, 634.5, 680.25, 710.5], excludeHours: [8], tp1s: GRAIN_TP1, pick: { sl: 15, tp1: 5, tp2: 40 } },
