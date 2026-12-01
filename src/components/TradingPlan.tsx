@@ -472,9 +472,6 @@ export default function TradingPlan({
 
   // ---- LIVE : ce qu'il y a à faire, dans l'ordre où ça se fait ----
 
-  /** Le seuil sous lequel un ordre posé est sur le point d'être rempli. */
-  const IMMINENT_TK = 5;
-
   const section = (titre: string, couleur: string) => (
     <div key={`s${titre}`} style={{ padding: "8px 10px 3px", fontSize: 10, fontWeight: 700, letterSpacing: 0.6, color: couleur }}>
       {titre}
@@ -498,15 +495,11 @@ export default function TradingPlan({
       {contenu}
     </div>
   );
-  const etiquette = (texte: string, fond: string, couleur = "#000") => (
-    <span style={{ fontSize: 10.5, fontWeight: 700, padding: "1px 6px", background: fond, color: couleur }}>{texte}</span>
-  );
   const jauge = (part: number, couleur: string) => (
     <span style={{ display: "inline-block", width: 110, height: 6, background: "#1A1A1A", position: "relative", verticalAlign: "middle" }}>
       <span style={{ position: "absolute", inset: "0 auto 0 0", width: `${Math.max(2, Math.min(100, part))}%`, background: couleur, height: "100%" }} />
     </span>
   );
-  const reste = (min: number) => (min <= 0 ? "SORS MAINTENANT" : `RESTE ${Math.floor(min / 60)}h${String(min % 60).padStart(2, "0")}`);
 
   /**
    * Le panneau LIVE : les positions d'abord, puis ce qui peut être posé, puis
@@ -523,50 +516,7 @@ export default function TradingPlan({
     const enPosition = live.filter((o) => pairOf(o.symbol));
     if (enPosition.length) {
       blocs.push(section(`EN POSITION · ${enPosition.length} / ${MAX_POSITIONS}`, GAIN));
-      for (const o of enPosition) {
-        const p = pairOf(o.symbol)!;
-        const q = quotes[o.symbol];
-        const sens = o.side === "Long" ? 1 : -1;
-        const gain = q && !q.perimee ? Math.round(((q.price - o.entry) / p.tick) * sens) : null;
-        const f = o.filledAt ? new Date(o.filledAt).getTime() : null;
-        const fin = f ? exitAt(f) : null;
-        const min = fin ? Math.round((fin - now) / 60000) : null;
-        const part = f && fin && fin > f ? ((now - f) / (fin - f)) * 100 : 0;
-        blocs.push(
-          ligne(
-            <>
-              <span style={{ color: TXT, fontWeight: 700, fontSize: 13.5 }}>{o.symbol}</span>
-              <span>
-                <span style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                  {etiquette(sideText(o.side), o.side === "Long" ? BUY : SELL)}
-                  <span style={{ color: TXT, fontWeight: 700 }}>{px(o.entry, o.symbol)}</span>
-                  {gain !== null && (
-                    <span style={{ fontWeight: 700, fontSize: 14, color: gain >= 0 ? GAIN : LOSS }}>
-                      {gain >= 0 ? "+" : "−"}
-                      {Math.abs(gain)} tk
-                    </span>
-                  )}
-                  {min !== null && (
-                    <span style={{ marginLeft: "auto", fontWeight: 700, fontSize: 13, color: min <= 15 ? LOSS : GAIN }}>{reste(min)}</span>
-                  )}
-                </span>
-                <span style={{ display: "block", fontSize: 11, marginTop: 3, color: DIM }}>
-                  <span style={{ color: LOSS }}>SL {px(o.sl, o.symbol)}</span> · <span style={{ color: GAIN }}>TP1 {px(o.tp1, o.symbol)}</span>
-                  {o.filledAt ? ` · rempli ${ctClock(new Date(o.filledAt).getTime())} CT` : ""}
-                </span>
-                {fin && (
-                  <span style={{ display: "block", fontSize: 11, marginTop: 5, color: DIM }}>
-                    SORTIE MAX <b style={{ color: ORANGE, fontSize: 12.5 }}>{ctClock(fin)} CT · {berClock(fin)} BER</b> {jauge(part, ORANGE)}
-                  </span>
-                )}
-              </span>
-            </>,
-            `pos${o.id}`,
-            undefined,
-            GAIN
-          )
-        );
-      }
+      for (const o of enPosition) blocs.push(<div key={`pos${o.id}`}>{carteOrdre(o)}</div>);
     }
 
     // ---- À poser maintenant : les zones à portée, et ce que le journal en a fait ----
@@ -579,43 +529,11 @@ export default function TradingPlan({
           ⚠ Prix différé d&apos;une dizaine de minutes : vérifie le prix réel dans VolFix avant de poser, la zone a peut-être déjà été touchée.
         </div>
       );
-      for (const o of prets) {
-        const p = pairOf(o.symbol)!;
-        const q = quotes[o.symbol];
-        const d = q && !q.perimee ? Math.abs(Math.round((o.entry - q.price) / p.tick)) : null;
-        blocs.push(
-          ligne(
-            <>
-              <span style={{ color: TXT, fontWeight: 700, fontSize: 13.5 }}>{o.symbol}</span>
-              <span>
-                <span style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                  {etiquette(o.side === "Long" ? "ACHAT" : "VENTE", o.side === "Long" ? BUY : SELL)}
-                  <span style={{ color: TXT, fontWeight: 700 }}>{px(o.entry, o.symbol)}</span>
-                  {d !== null && <span style={{ fontWeight: 700, fontSize: 14, color: GAIN }}>à {d} tk</span>}
-                  <span style={{ marginLeft: "auto" }}>{etiquette("● À CONFIRMER", GAIN)}</span>
-                </span>
-                <span style={{ display: "block", fontSize: 11, marginTop: 3, color: DIM }}>
-                  <span style={{ color: LOSS }}>SL {px(o.sl, o.symbol)}</span> · <span style={{ color: GAIN }}>TP1 {px(o.tp1, o.symbol)}{o.tp2 ? ` · TP2 ${px(o.tp2, o.symbol)}` : ""}</span>
-                </span>
-                <span style={{ display: "block", fontSize: 11, marginTop: 3, color: DIM }}>
-                  zone {px(o.level, o.symbol)} · trait {NOMS[(o.lineColor as Couleur) ?? couleurDuNiveau(p.levels, o.level, couleurs[o.symbol])]}
-                </span>
-                <span style={{ display: "flex", gap: 6, marginTop: 8 }}>
-                  <button type="button" disabled={pending} onClick={() => act(() => confirmPlanOrder(o.id))} style={{ ...btn(o.side === "Long" ? BUY : SELL, true), fontSize: 11.5, padding: "5px 12px" }}>
-                    CONFIRMER
-                  </button>
-                  <button type="button" disabled={pending} onClick={() => act(() => refusePlanOrder(o.id))} style={{ ...btn("#999"), fontSize: 11.5, padding: "5px 12px" }}>
-                    IGNORER
-                  </button>
-                </span>
-              </span>
-            </>,
-            `prep${o.id}`,
-            "#0E1F14",
-            GAIN
-          )
-        );
-      }
+      // La carte complète, avec ses boutons : LIVE a remplacé ORDRES DU JOUR,
+      // donc c'est ici que tout se décide. Une seconde écriture des mêmes
+      // actions finirait par diverger de celle-ci.
+      for (const o of prets) blocs.push(<div key={`prep${o.id}`}>{carteOrdre(o)}</div>);
+
       for (const s of aPoser) {
         const m = marcheView(s.p);
         blocs.push(
@@ -654,40 +572,7 @@ export default function TradingPlan({
     const chezLeCourtier = posed.filter((o) => o.day === day && pairOf(o.symbol));
     if (chezLeCourtier.length) {
       blocs.push(section(dayOver ? "ORDRES POSÉS · À RETIRER" : "ORDRES POSÉS", dayOver ? LOSS : DIM));
-      for (const o of chezLeCourtier) {
-        const p = pairOf(o.symbol)!;
-        const q = quotes[o.symbol];
-        const d = q && !q.perimee ? Math.abs(Math.round((o.entry - q.price) / p.tick)) : null;
-        const imminent = d !== null && d <= IMMINENT_TK;
-        const r = pullOf(o);
-        blocs.push(
-          ligne(
-            <>
-              <span style={{ color: TXT, fontWeight: 700, fontSize: 13.5 }}>{o.symbol}</span>
-              <span>
-                <span style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                  {etiquette("POSÉ", BUY)}
-                  <span style={{ color: TXT, fontWeight: 700 }}>{px(o.entry, o.symbol)}</span>
-                  {d !== null && (
-                    <span style={{ fontWeight: imminent ? 700 : 500, fontSize: imminent ? 14 : 12.5, color: imminent ? ORANGE : DIM }}>à {d} tk</span>
-                  )}
-                  <span style={{ marginLeft: "auto" }}>
-                    {dayOver ? etiquette("RETIRER MAINTENANT", LOSS, "#FFF") : imminent ? etiquette("● IMMINENT", ORANGE) : d !== null ? jauge(100 - d, BUY) : null}
-                  </span>
-                </span>
-                {r && !r.next && (
-                  <span style={{ display: "block", fontSize: 11, marginTop: 3, color: ORANGE }}>
-                    à retirer à {ctClock(r.at)} CT · {berClock(r.at)} BER{r.why ? ` (${r.why})` : ""}
-                  </span>
-                )}
-              </span>
-            </>,
-            `pose${o.id}`,
-            imminent || dayOver ? "#1F1608" : undefined,
-            imminent || dayOver ? ORANGE : undefined
-          )
-        );
-      }
+      for (const o of chezLeCourtier) blocs.push(<div key={`pose${o.id}`}>{carteOrdre(o)}</div>);
     }
 
     // ---- Ce qui ne se fera pas, ou pas maintenant ----
@@ -711,6 +596,12 @@ export default function TradingPlan({
       );
     if (horsPortee.length)
       petit("LOIN · HORS DE PORTÉE AUJOURD'HUI", DIM, horsPortee.map((s) => `${s.p.symbol} ${s.ticks} tk${amplitudes[s.p.symbol] ? ` pour ${amplitudes[s.p.symbol]} de séance` : ""}`).join(" · "));
+    const finis = orders.filter((o) => (o.status === "closed" && o.day === day) || (o.status === "cancelled" && o.day === day));
+    if (finis.length) {
+      blocs.push(section(`FINI AUJOURD'HUI · ${money(dayPnl)}`, DIM));
+      for (const o of finis) blocs.push(<div key={`fini${o.id}`}>{carteOrdre(o)}</div>);
+    }
+
     const dormants = [...par(4), ...par(5)];
     if (dormants.length) petit("RIEN À EN TIRER", DIM, dormants.map((s) => `${s.p.symbol} : ${s.dormant}`).join(" · "));
 
@@ -990,20 +881,6 @@ export default function TradingPlan({
       )}
     </>
   );
-
-  /** Les quatre colonnes du tableau, dans l'ordre où la journée les traverse. */
-  const COLONNES: [string, string, PlanOrderRow[]][] = [
-    ["À CONFIRMER", ORANGE, orders.filter((o) => o.status === "proposed" && o.day === day)],
-    ["POSÉS", BUY, orders.filter((o) => o.status === "pending")],
-    ["EN POSITION", GAIN, orders.filter((o) => ["filled", "closed"].includes(o.status))],
-    ["ÉCARTÉS", "#8A8A8A", orders.filter((o) => o.status === "cancelled")],
-  ];
-  const VIDE: Record<string, string> = {
-    "À CONFIRMER": "Rien à décider. Le journal prépare un ordre quand le prix arrive sur une zone.",
-    POSÉS: "Aucun ordre chez le courtier.",
-    "EN POSITION": "Aucun trade en cours.",
-    ÉCARTÉS: "Rien d'écarté aujourd'hui.",
-  };
 
   const carteOrdre = (o: PlanOrderRow) => {
             const p = pairOf(o.symbol);
@@ -1622,59 +1499,6 @@ export default function TradingPlan({
             </div>
           </Panel>
 
-          <Panel
-            title="ORDRES DU JOUR"
-            right={
-              orders.length
-                ? `${proposes.length ? `${proposes.length} À CONFIRMER · ` : ""}${posed.length} POSÉ${posed.length > 1 ? "S" : ""} · ${live.length} EN COURS · ${closedToday.length} CLOS · P&L ${money(dayPnl)}`
-                : "CLIC SUR UNE ZONE = NOUVEL ORDRE"
-            }
-          >
-            {alerts.map((a) => (
-              <div
-                key={a.text}
-                style={{ padding: "7px 10px", fontWeight: 700, fontSize: 12, borderBottom: "1px solid #2E2E2E", background: a.red ? "#3A0D0D" : "#1F1608", color: a.red ? "#FF6B6B" : ORANGE }}
-              >
-                {a.text}
-              </div>
-            ))}
-            {orders.length === 0 ? (
-              <div style={{ color: DIM, padding: "14px 10px", lineHeight: 1.6 }}>
-                Aucun ordre pour l&apos;instant. Le journal en prépare un dès que le prix arrive sur une de tes zones — ou déplie une paire ci-dessus et clique un{" "}
-                <span style={{ color: BUY }}>prix d&apos;achat</span> ou de <span style={{ color: SELL }}>vente</span>.
-              </div>
-            ) : (
-              /**
-               * Les quatre colonnes de la maquette du trader : ce qu'il reste à
-               * décider, ce qui dort chez le courtier, ce qui est en risque, et
-               * ce qui ne compte plus. Elles suivent les statuts tels quels, donc
-               * un ordre change de colonne tout seul quand son statut change.
-               */
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 1, background: "#1A1A1A" }}>
-                {COLONNES.map(([titre, couleur, liste]) => (
-                  <div key={titre} style={{ background: "#000", minWidth: 0 }}>
-                    <div
-                      style={{
-                        fontSize: 11,
-                        fontWeight: 700,
-                        padding: "6px 10px",
-                        borderBottom: `2px solid ${couleur}`,
-                        color: couleur,
-                        display: "flex",
-                        justifyContent: "space-between",
-                        gap: 6,
-                      }}
-                    >
-                      <span>{titre}</span>
-                      <span>{liste.length}</span>
-                    </div>
-                    {liste.map((o) => carteOrdre(o))}
-                    {liste.length === 0 && <div style={{ color: DIM, padding: "10px", fontSize: 11.5, lineHeight: 1.5 }}>{VIDE[titre]}</div>}
-                  </div>
-                ))}
-              </div>
-            )}
-          </Panel>
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
@@ -2008,17 +1832,6 @@ export default function TradingPlan({
 
         {/* ---- ORDRES ---- */}
         <div id="tp-ordres" style={{ scrollMarginTop: 72, marginBottom: 14 }}>
-          <MobileHead title="ORDRES DU JOUR" right={`${posed.length} POSÉ${posed.length > 1 ? "S" : ""} · ${live.length} EN COURS · ${money(dayPnl)}`} />
-          {orders.length === 0 && (
-            <div style={{ color: DIM, padding: "18px 12px", lineHeight: 1.6 }}>
-              Aucun ordre. Dans PLAN, ouvre une paire et touche un prix <span style={{ color: BUY }}>d&apos;achat</span> ou <span style={{ color: SELL }}>de vente</span>.
-            </div>
-          )}
-          {orders.map((o) => carteOrdre(o))}
-        </div>
-
-        {/* ---- FIL ---- */}
-        <div id="tp-fil" style={{ scrollMarginTop: 72, marginBottom: 14 }}>
           <MobileHead title="NEWS DU JOUR" right={<StarFilter stars={stars} toggle={toggleStars} />} />
           {!newsOk && <div style={{ padding: "10px 12px", color: DIM }}>Le flux des news n&apos;a pas répondu — il sera relu dans l&apos;heure.</div>}
           {newsOk && relevant.length === 0 && <div style={{ padding: "10px 12px", color: DIM }}>{!stars.two && !stars.three ? "Aucun filtre choisi : active ★★★ ou ★★." : "Aucune news de ces étoiles pour tes paires ce jour-là."}</div>}
