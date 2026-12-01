@@ -1006,58 +1006,7 @@ export default function TradingPlan({
         ))}
       </div>
 
-      {/* ---- Summary ---- */}
-      {/* Le résumé et le fil côte à côte : l'un dit la journée, l'autre ce qui s'y est passé. */}
-      <div className="term-cols" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 8, alignItems: "start" }}>
-        <Panel title="◆ RÉSUMÉ DU JOUR" right="PRIX DIFFÉRÉ ~10 MIN" style={{ borderColor: "#4A3410" }}>
-          <div style={{ padding: "10px 12px", lineHeight: 1.6, fontSize: 12.5, color: "#F0F0F0" }}>{listeStatuts(false)}</div>
-        </Panel>
-          <Panel title="NEWS DU JOUR" right={<StarFilter stars={stars} toggle={toggleStars} />} style={{ borderColor: "#4A3410" }}>
-            <div style={{ display: "grid", gridTemplateColumns: "44px 44px 36px 1fr 36px", gap: 8, padding: "5px 10px", color: DIM, fontSize: 10.5, borderBottom: "1px solid #2E2E2E" }}>
-              <span>CT</span>
-              <span>BER</span>
-              <span>DEV</span>
-              <span>ÉVÉNEMENT</span>
-              <span>IMP</span>
-            </div>
-            <div style={{ maxHeight: 420, overflowY: "auto" }}>
-            {!newsOk && <div style={{ padding: "10px", color: DIM }}>Le flux des news n&apos;a pas répondu — il sera relu dans l&apos;heure.</div>}
-            {newsOk && relevant.length === 0 && <div style={{ padding: "10px", color: DIM }}>{!stars.two && !stars.three ? "Aucun filtre choisi : active ★★★ ou ★★." : "Aucune news de ces étoiles pour tes paires ce jour-là."}</div>}
-            {relevant.map((n, i) => {
-              const t = n.at ? new Date(n.at).getTime() : null;
-              const block = n.impact === "high" && t !== null;
-              const past = t !== null && t < now;
-              return (
-                <div
-                  key={`${n.at}${n.title}${i}`}
-                  style={{ borderBottom: "1px solid #141414", color: past ? "#555" : block ? TXT : undefined, background: block && !past ? "#1F0E0E" : undefined, fontWeight: block && !past ? 600 : 400 }}
-                >
-                  <div style={{ display: "grid", gridTemplateColumns: "44px 44px 36px 1fr 36px", gap: 8, padding: "5px 10px", alignItems: "center" }}>
-                    <span>{t ? ctClock(t) : "—"}</span>
-                    <span style={{ color: DIM }}>{t ? berClock(t) : "—"}</span>
-                    <span style={{ color: past ? "#555" : TXT }}>{n.currency}</span>
-                    <span>{n.title}</span>
-                    <span style={{ color: block ? LOSS : DIM }}>{block ? "★★★" : "★★"}</span>
-                  </div>
-                  {block && t !== null && (
-                    <div style={{ padding: "0 10px 6px 106px", fontSize: 11, lineHeight: 1.6 }}>
-                      <span style={{ background: past ? "#555" : LOSS, color: "#000", fontWeight: 700, padding: "0 6px" }}>NE PAS TRADER : {whoText(n.currency)}</span>
-                      <br />
-                      <span style={{ color: past ? "#555" : LOSS }}>
-                        {ctClock(t - BLACKOUT_MS)}–{ctClock(t + afterMs(n))} CT · {berClock(t - BLACKOUT_MS)}–{berClock(t + afterMs(n))} BER{isBigRelease(n.title) ? " · YOY : 30 MIN APRÈS, LES DEUX STRATÉGIES" : ""}
-                      </span>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-            </div>
-          </Panel>
-      </div>
-
-      {/* ---- Two columns: hours, plan and orders; news, checklist and notifications ---- */}
-      <div className="term-cols" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.65fr) minmax(0, 1fr)", gap: 8, alignItems: "start" }}>
-        <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
+      {/* ---- L'heure commande la journée : les horaires tout en haut. ---- */}
           <Panel title={`HORAIRES DU JOUR · ${dateLabel.slice(0, 9)}`} right={`FIN DES ORDRES ${hh(last)} CT · ${berClock(hourAt(last)).slice(0, 2)}H BERLIN`}>
             <div style={{ overflowX: "auto" }}>
               <div style={{ minWidth: 640, padding: "8px 10px 10px" }}>
@@ -1156,6 +1105,10 @@ export default function TradingPlan({
               </div>
             </div>
           </Panel>
+
+      {/* ---- Two columns: hours, plan and orders; news, checklist and notifications ---- */}
+      <div className="term-cols" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.65fr) minmax(0, 1fr)", gap: 8, alignItems: "start" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
           <Panel title="PLAN PAR PAIRE · FENÊTRES ET ZONES" right="CLIC = PRIX D'ORDRE PAR ZONE">
             <div style={{ overflowX: "auto" }}>
               <div style={{ minWidth: 760 }}>
@@ -1422,6 +1375,52 @@ Les zones barrées le sont pour la journée.{" "}
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
+          {/* Le résumé d'abord, les news dessous : ce qu'il faut faire,
+              puis ce qui peut l'empêcher. */}
+        <Panel title="◆ RÉSUMÉ DU JOUR" right="PRIX DIFFÉRÉ ~10 MIN" style={{ borderColor: "#4A3410" }}>
+          <div style={{ padding: "10px 12px", lineHeight: 1.6, fontSize: 12.5, color: "#F0F0F0" }}>{listeStatuts(false)}</div>
+        </Panel>
+          <Panel title="NEWS DU JOUR" right={<StarFilter stars={stars} toggle={toggleStars} />} style={{ borderColor: "#4A3410" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "44px 44px 36px 1fr 36px", gap: 8, padding: "5px 10px", color: DIM, fontSize: 10.5, borderBottom: "1px solid #2E2E2E" }}>
+              <span>CT</span>
+              <span>BER</span>
+              <span>DEV</span>
+              <span>ÉVÉNEMENT</span>
+              <span>IMP</span>
+            </div>
+            <div style={{ maxHeight: 420, overflowY: "auto" }}>
+            {!newsOk && <div style={{ padding: "10px", color: DIM }}>Le flux des news n&apos;a pas répondu — il sera relu dans l&apos;heure.</div>}
+            {newsOk && relevant.length === 0 && <div style={{ padding: "10px", color: DIM }}>{!stars.two && !stars.three ? "Aucun filtre choisi : active ★★★ ou ★★." : "Aucune news de ces étoiles pour tes paires ce jour-là."}</div>}
+            {relevant.map((n, i) => {
+              const t = n.at ? new Date(n.at).getTime() : null;
+              const block = n.impact === "high" && t !== null;
+              const past = t !== null && t < now;
+              return (
+                <div
+                  key={`${n.at}${n.title}${i}`}
+                  style={{ borderBottom: "1px solid #141414", color: past ? "#555" : block ? TXT : undefined, background: block && !past ? "#1F0E0E" : undefined, fontWeight: block && !past ? 600 : 400 }}
+                >
+                  <div style={{ display: "grid", gridTemplateColumns: "44px 44px 36px 1fr 36px", gap: 8, padding: "5px 10px", alignItems: "center" }}>
+                    <span>{t ? ctClock(t) : "—"}</span>
+                    <span style={{ color: DIM }}>{t ? berClock(t) : "—"}</span>
+                    <span style={{ color: past ? "#555" : TXT }}>{n.currency}</span>
+                    <span>{n.title}</span>
+                    <span style={{ color: block ? LOSS : DIM }}>{block ? "★★★" : "★★"}</span>
+                  </div>
+                  {block && t !== null && (
+                    <div style={{ padding: "0 10px 6px 106px", fontSize: 11, lineHeight: 1.6 }}>
+                      <span style={{ background: past ? "#555" : LOSS, color: "#000", fontWeight: 700, padding: "0 6px" }}>NE PAS TRADER : {whoText(n.currency)}</span>
+                      <br />
+                      <span style={{ color: past ? "#555" : LOSS }}>
+                        {ctClock(t - BLACKOUT_MS)}–{ctClock(t + afterMs(n))} CT · {berClock(t - BLACKOUT_MS)}–{berClock(t + afterMs(n))} BER{isBigRelease(n.title) ? " · YOY : 30 MIN APRÈS, LES DEUX STRATÉGIES" : ""}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+            </div>
+          </Panel>
         <Panel title="FIL DE LA SÉANCE" right={filVu.length ? `${filVu.length} ÉVÉNEMENT${filVu.length > 1 ? "S" : ""}` : "RIEN ENCORE"}>
           {panneauFil}
         </Panel>

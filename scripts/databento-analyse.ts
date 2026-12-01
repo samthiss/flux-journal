@@ -12,18 +12,14 @@
  * The pairs, their levels and the files they come from are the PAIRS table
  * below; the account and session rules are the ones the trader runs.
  */
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
-import { homedir, tmpdir } from "node:os";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { parseDatabentoCsv, mergeDatasets, type Dataset } from "@/lib/databento/parse";
+import { bars } from "@/lib/databento/load";
 import { analyse, DEFAULT_RULES, sessionDay, type Grid, type Settings } from "@/lib/databento/engine";
 import { getHighImpactBetween } from "@/lib/economicCalendar";
 import { CONTRACTS, newsCurrencies } from "@/lib/contracts";
 import { feeRoundTrip, type AccountRules } from "@/lib/databento/account";
 
-const DOWNLOADS = path.join(homedir(), "Downloads");
-const CACHE = path.join(tmpdir(), "flux-databento");
 
 /**
  * The plan, the same for every pair: the order on the level, the stop and
@@ -181,31 +177,6 @@ const PAIR_DD_CAP = Number(process.env.PAIR_DD_CAP ?? 0) || null;
 /** How many other configurations each report shows beside the one it is read with. */
 const ALTERNATIVES = 3;
 
-function bars(symbol: string, source: string): Dataset {
-  mkdirSync(CACHE, { recursive: true });
-  const cached = path.join(CACHE, `${symbol}.bin`);
-  if (existsSync(cached)) {
-    const a = new Float64Array(readFileSync(cached).buffer.slice(0));
-    const n = a[0];
-    const g = (k: number) => a.slice(1 + k * n, 1 + (k + 1) * n);
-    return { symbol, t: g(0), o: g(1), h: g(2), l: g(3), c: g(4), n, from: a[1], to: a[n], importedAt: 0 };
-  }
-  const full = path.join(DOWNLOADS, source);
-  let parts: Dataset[] = [];
-  if (source.endsWith(".csv")) parts = parseDatabentoCsv(readFileSync(full, "utf8"), null);
-  else if (source.endsWith(".zip")) {
-    const list = execFileSync("unzip", ["-Z1", full], { maxBuffer: 1e7 }).toString().split("\n").filter((f) => f.endsWith(".trades.csv")).sort();
-    for (const f of list) parts.push(...parseDatabentoCsv(execFileSync("unzip", ["-p", full, f], { maxBuffer: 2e9 }).toString(), null));
-  } else
-    for (const f of readdirSync(full).filter((f) => f.endsWith(".trades.csv")).sort())
-      parts.push(...parseDatabentoCsv(readFileSync(path.join(full, f), "utf8"), null));
-  const d = mergeDatasets(parts.filter((p) => p.symbol === symbol));
-  const buf = new Float64Array(1 + 5 * d.n);
-  buf[0] = d.n;
-  [d.t, d.o, d.h, d.l, d.c].forEach((x, k) => buf.set(x, 1 + k * d.n));
-  writeFileSync(cached, Buffer.from(buf.buffer));
-  return d;
-}
 
 (async () => {
   const out: { symbol: string; zones: number[]; result: unknown }[] = [];
