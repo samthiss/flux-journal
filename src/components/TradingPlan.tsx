@@ -504,6 +504,9 @@ export default function TradingPlan({
       {contenu}
     </div>
   );
+  const etiquette = (texte: string, fond: string, couleur = "#000") => (
+    <span style={{ fontSize: 10.5, fontWeight: 700, padding: "1px 6px", background: fond, color: couleur }}>{texte}</span>
+  );
   const jauge = (part: number, couleur: string) => (
     <span style={{ display: "inline-block", width: 110, height: 6, background: "#1A1A1A", position: "relative", verticalAlign: "middle" }}>
       <span style={{ position: "absolute", inset: "0 auto 0 0", width: `${Math.max(2, Math.min(100, part))}%`, background: couleur, height: "100%" }} />
@@ -545,6 +548,17 @@ export default function TradingPlan({
 
       for (const s of aPoser) {
         const m = marcheView(s.p);
+        /**
+         * Poser maintenant, ou attendre ?
+         *
+         * Les fenêtres d'ordres ont déjà retiré les news et les heures
+         * écartées : être hors fenêtre, c'est être interdit. Le dire en rouge
+         * et retirer le bouton — une zone à portée affichée en vert pendant un
+         * blackout est une invitation à enfreindre le plan.
+         */
+        const ouverte = (windows[s.p.symbol] ?? []).some(([a2, b2]) => now >= a2 && now < b2);
+        const apres = (windows[s.p.symbol] ?? []).find(([a2]) => a2 > now);
+        const news = blocksFor(s.p.symbol, blocking).find((n) => n.at - BLACKOUT_MS <= now && now < n.at + afterMs(n));
         blocs.push(
           ligne(
             <>
@@ -552,10 +566,20 @@ export default function TradingPlan({
               <span>
                 <span style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                   <span style={{ color: TXT, fontWeight: 700 }}>zone {s.zone}</span>
-                  <span style={{ fontWeight: 700, fontSize: 14, color: GAIN }}>à {s.ticks} tk</span>
-                  <span style={{ marginLeft: "auto" }}>{jauge(100 - (s.ticks / MARGE_TICKS) * 70, GAIN)}</span>
+                  <span style={{ fontWeight: 700, fontSize: 14, color: ouverte ? GAIN : LOSS }}>à {s.ticks} tk</span>
+                  <span style={{ marginLeft: "auto" }}>
+                    {ouverte
+                      ? jauge(100 - (s.ticks / MARGE_TICKS) * 70, GAIN)
+                      : etiquette("ATTENDRE", LOSS, "#FFF")}
+                  </span>
                 </span>
-                {m?.poser && (
+                {!ouverte && (
+                  <span style={{ display: "block", fontSize: 11, marginTop: 4, color: LOSS }}>
+                    {news ? `${news.currency} ${news.title} : ` : ""}
+                    {apres ? `pas d'ordre avant ${ctClock(apres[0])} CT · ${berClock(apres[0])} BER` : "plus de fenêtre aujourd'hui"}
+                  </span>
+                )}
+                {ouverte && m?.poser && (
                   <span style={{ display: "flex", gap: 6, marginTop: 8 }}>
                     <button
                       type="button"
@@ -570,8 +594,8 @@ export default function TradingPlan({
               </span>
             </>,
             `chaud${s.p.symbol}`,
-            "#0E1F14",
-            GAIN
+            ouverte ? "#0E1F14" : "#1A0B0B",
+            ouverte ? GAIN : LOSS
           )
         );
       }
