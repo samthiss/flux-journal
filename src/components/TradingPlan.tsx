@@ -1774,7 +1774,7 @@ export default function TradingPlan({
             {summaryOpen && listeStatuts(true)}
           </section>
 
-          <MobileHead title="PAIRES" right="TOUCHE UN PRIX = ORDRE" />
+          <MobileHead title="PAIRES" right="TOUCHE UN PRIX = ORDRE">
           {pairs.map((p) => {
             const st = statusOf(p.symbol);
             const on = open === p.symbol;
@@ -1891,11 +1891,12 @@ export default function TradingPlan({
               </section>
             );
           })}
+          </MobileHead>
         </div>
 
         {/* ---- ORDRES ---- */}
         <div id="tp-ordres" style={{ scrollMarginTop: 72, marginBottom: 14 }}>
-          <MobileHead title="NEWS DU JOUR" right={<StarFilter stars={stars} toggle={toggleStars} />} />
+          <MobileHead title="NEWS DU JOUR" right={<StarFilter stars={stars} toggle={toggleStars} />}>
           {!newsOk && <div style={{ padding: "10px 12px", color: DIM }}>Le flux des news n&apos;a pas répondu — il sera relu dans l&apos;heure.</div>}
           {newsOk && relevant.length === 0 && <div style={{ padding: "10px 12px", color: DIM }}>{!stars.two && !stars.three ? "Aucun filtre choisi : active ★★★ ou ★★." : "Aucune news de ces étoiles pour tes paires ce jour-là."}</div>}
           {relevant.map((n, i) => {
@@ -1923,13 +1924,15 @@ export default function TradingPlan({
             );
           })}
 
-          <MobileHead title="FIL DE LA SÉANCE" right={filVu.length ? `${filVu.length} ÉVÉNEMENT${filVu.length > 1 ? "S" : ""}` : "RIEN ENCORE"} />
+          </MobileHead>
+          <MobileHead title="FIL DE LA SÉANCE" right={filVu.length ? `${filVu.length} ÉVÉNEMENT${filVu.length > 1 ? "S" : ""}` : "RIEN ENCORE"}>
           {panneauFil}
+          </MobileHead>
         </div>
 
         {/* ---- JOUR ---- */}
         <div id="tp-jour" style={{ scrollMarginTop: 72, marginBottom: 14 }}>
-          <MobileHead title="HORAIRES" right="1 LIGNE = 1 HEURE · ORANGE = MAINTENANT" />
+          <MobileHead title="HORAIRES" right="1 LIGNE = 1 HEURE · ORANGE = MAINTENANT">
           <div style={{ padding: "8px 12px" }}>
             <div style={{ display: "grid", gridTemplateColumns: `62px repeat(${pairs.length}, minmax(0, 1fr))`, gap: 3, fontSize: 12, position: "sticky", top: 72, background: "#000", padding: "4px 0", zIndex: 2 }}>
               <span style={{ color: DIM, fontSize: 10, alignSelf: "end" }}>CT · BER</span>
@@ -2010,7 +2013,8 @@ export default function TradingPlan({
             )}
           </div>
 
-          <MobileHead title="NOTIFICATIONS" right={sub ? "CET APPAREIL : ACTIVÉ" : "CET APPAREIL : COUPÉ"} />
+          </MobileHead>
+          <MobileHead title="NOTIFICATIONS" right={sub ? "CET APPAREIL : ACTIVÉ" : "CET APPAREIL : COUPÉ"}>
           <div style={{ padding: "10px 12px 4px", color: DIM, fontSize: 10.5, fontWeight: 700 }}>PROCHAINES · HEURES DE BERLIN</div>
           {upcoming.length === 0 && <div style={{ color: DIM, padding: "8px 12px", fontSize: 11.5, lineHeight: 1.5 }}>Rien de prévu pour l&apos;instant. Marque un ordre « rempli » pour lancer le compte à rebours de sortie.</div>}
           {upcoming.map((r, i) => (
@@ -2038,6 +2042,7 @@ export default function TradingPlan({
           ))}
           <div style={{ padding: "14px 12px 6px", color: DIM, fontSize: 10.5, fontWeight: 700 }}>CET APPAREIL</div>
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, padding: "0 12px 12px", fontSize: 12 }}>{deviceControls}</div>
+          </MobileHead>
         </div>
       </div>
     </>
@@ -2068,12 +2073,37 @@ function StarFilter({ stars, toggle }: { stars: { two: boolean; three: boolean }
   );
 }
 
-function MobileHead({ title, right }: { title: string; right?: React.ReactNode }) {
+/**
+ * Une section du rendu téléphone, repliable comme les panneaux de l'écran
+ * large.
+ *
+ * L'en-tête est le bouton, et ce qui est replié le reste d'une visite à
+ * l'autre, par titre. Sur un téléphone ça compte plus qu'ailleurs : la page
+ * tient sept sections, et faire défiler celles qu'on ne lit jamais est un
+ * prix payé à chaque consultation.
+ *
+ * `right` reste visible replié : c'est le chiffre qui dit s'il vaut la peine
+ * d'ouvrir.
+ */
+function MobileHead({ title, right, children }: { title: string; right?: React.ReactNode; children?: React.ReactNode }) {
+  const [plieRaw, setPlie] = useLocal(`trading-plan-mob-${title}`);
+  const plie = plieRaw === "1";
   return (
-    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "6px 12px", background: "#1A1A1A", color: ORANGE, fontWeight: 700, fontSize: 11, letterSpacing: "0.04em", marginTop: 8 }}>
-      <span>{title}</span>
-      {right && <span style={{ color: DIM, fontWeight: 500, fontSize: 10 }}>{right}</span>}
-    </div>
+    <>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, background: "#1A1A1A", color: ORANGE, fontWeight: 700, fontSize: 11, letterSpacing: "0.04em", marginTop: 8 }}>
+        <button
+          type="button"
+          onClick={() => setPlie(plie ? "0" : "1")}
+          aria-expanded={!plie}
+          style={{ flex: 1, minWidth: 0, textAlign: "left", border: 0, cursor: "pointer", padding: "6px 12px", background: "transparent", color: "inherit", fontFamily: "inherit", fontWeight: "inherit", fontSize: "inherit", letterSpacing: "inherit" }}
+        >
+          <span style={{ color: DIM, marginRight: 6 }}>{plie ? "▸" : "▾"}</span>
+          {title}
+        </button>
+        {right && <span style={{ color: DIM, fontWeight: 500, fontSize: 10, padding: "6px 12px 6px 0" }}>{right}</span>}
+      </div>
+      {!plie && children}
+    </>
   );
 }
 
