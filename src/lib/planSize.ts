@@ -24,10 +24,15 @@
  * personnelle en plus — 824 $ de DD et −638 $ de pire journée avant comme
  * après. C'est de la place qui ne servait pas.
  *
- * La version qui rapporte dix fois plus (plafonner la grosse taille à 3 lots
+ * La version qui rapporte dix fois plus — plafonner la grosse taille à 3 lots
  * et la prendre dès qu'on est à plat, sans regarder les attentes : +1 169
- * $/mois) fait monter le drawdown à 1 394 et la pire journée à −957, et reste
- * à décider. Mesures dans `scripts/essai-taille.ts`.
+ * $/mois — fait monter le drawdown à 1 394 et la pire journée à −957, avec
+ * cinq journées sous la limite personnelle de 500 $ au lieu d'une.
+ * **Écartée par le trader le 02.12.2026 : on reste sur la version prudente.**
+ * Ne pas la reproposer sans qu'il en reparle. Son drawdown est de toute façon
+ * surestimé, la simulation n'appliquant pas la règle des 500 $ par jour qui
+ * aurait fermé ces journées-là ; la mesure honnête n'a pas été faite, puisque
+ * la décision est prise. Mesures dans `scripts/essai-taille.ts`.
  */
 import type { PairPlan } from "@/lib/tradingPlan";
 
