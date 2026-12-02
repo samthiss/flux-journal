@@ -728,3 +728,28 @@ textarea:focus {
   }
 }
 
+
+/* Le gabarit de LIVE : une étiquette qui demande un geste clignote doucement,
+   et tout ce qui n'est plus permis passe en gris inerte. */
+@keyframes tp-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+.tp-blink {
+  animation: tp-blink 1.4s infinite;
+}
+.tp-off {
+  opacity: 0.35;
+  filter: grayscale(1);
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tp-blink {
+    animation: none;
+  }
+}

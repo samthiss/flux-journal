@@ -509,8 +509,10 @@ export default function TradingPlan({
       {contenu}
     </div>
   );
-  const etiquette = (texte: string, fond: string, couleur = "#000") => (
-    <span style={{ fontSize: 10.5, fontWeight: 700, padding: "1px 6px", background: fond, color: couleur }}>{texte}</span>
+  const etiquette = (texte: string, fond: string, couleur = "#000", clignote = false) => (
+    <span className={clignote ? "tp-blink" : undefined} style={{ display: "inline-block", fontSize: 10.5, fontWeight: 700, padding: "1px 6px", background: fond, color: couleur }}>
+      {texte}
+    </span>
   );
   const jauge = (part: number, couleur: string) => (
     <span style={{ display: "inline-block", width: 110, height: 6, background: "#1A1A1A", position: "relative", verticalAlign: "middle" }}>
@@ -559,6 +561,27 @@ export default function TradingPlan({
    * regarder sans lire les titres. Une section sans rien dedans ne s'affiche
    * pas : une page qui montre des rubriques vides apprend à être survolée.
    */
+  /**
+   * L'en-tête du gabarit : le point orange, puis depuis quand le prix est lu.
+   *
+   * « RELU CHAQUE MINUTE » était une promesse, pas une mesure — et une
+   * promesse ne dit pas qu'une source s'est tue. L'âge affiché est celui de la
+   * cotation la plus fraîche, la même que les distances en dessous.
+   */
+  const enTeteLive = (() => {
+    // La plus fraîche des cotations, et son propre verdict : c'est le serveur
+    // qui décide à partir de quand une cotation est périmée, le point ne fait
+    // que le montrer.
+    const cotes = Object.values(quotes);
+    const frais = cotes.length ? cotes.reduce((a, c) => (c.age < a.age ? c : a)) : null;
+    return (
+      <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+        <span style={{ width: 7, height: 7, borderRadius: "50%", background: !frais || frais.perimee ? LOSS : ORANGE }} />
+        {!frais ? "AUCUN PRIX LU" : `LU IL Y A ${frais.age} MIN · DIFFÉRÉ ~10 MIN`}
+      </span>
+    );
+  })();
+
   const listeStatuts = (compact: boolean) => {
     const blocs: React.ReactNode[] = [];
 
@@ -578,9 +601,15 @@ export default function TradingPlan({
     const dansSaFenetre = (sym: string) => (windows[sym] ?? []).some(([a2, b2]) => now >= a2 && now < b2);
     const posables = prets.length + aPoser.filter((s) => dansSaFenetre(s.p.symbol)).length;
     const bloquees = aPoser.filter((s) => !dansSaFenetre(s.p.symbol)).length;
+    /*
+      Le groupe a son propre conteneur pour une raison : la limite du jour
+      atteinte, le gabarit le passe en gris inerte. Une section qui garde ses
+      couleurs vives sous une bannière rouge invite à enfreindre le plan.
+    */
+    const aPoserBlocs: React.ReactNode[] = [];
     if (aPoser.length || prets.length) {
-      blocs.push(section(`À POSER MAINTENANT · PRIX À MOINS DE ${MARGE_TICKS} TK`, GAIN));
-      blocs.push(
+      aPoserBlocs.push(section(`À POSER MAINTENANT · PRIX À MOINS DE ${MARGE_TICKS} TK`, GAIN));
+      aPoserBlocs.push(
         <div key="avert" style={{ margin: "2px 10px 6px", padding: "6px 8px", border: "1px solid #4A3410", background: "#140F05", color: "#E6C79A", fontSize: 11, lineHeight: 1.45 }}>
           ⚠ Prix différé d&apos;une dizaine de minutes : vérifie le prix réel dans VolFix avant de poser, la zone a peut-être déjà été touchée.
         </div>
@@ -588,7 +617,7 @@ export default function TradingPlan({
       // La carte complète, avec ses boutons : LIVE a remplacé ORDRES DU JOUR,
       // donc c'est ici que tout se décide. Une seconde écriture des mêmes
       // actions finirait par diverger de celle-ci.
-      for (const o of prets) blocs.push(<div key={`prep${o.id}`}>{carteOrdre(o)}</div>);
+      for (const o of prets) aPoserBlocs.push(<div key={`prep${o.id}`}>{carteOrdre(o)}</div>);
 
       for (const s of aPoser) {
         const m = marcheView(s.p);
@@ -604,7 +633,7 @@ export default function TradingPlan({
         const ouverte = !!fenetre;
         const apres = (windows[s.p.symbol] ?? []).find(([a2]) => a2 > now);
         const news = blocksFor(s.p.symbol, blocking).find((n) => n.at - BLACKOUT_MS <= now && now < n.at + afterMs(n));
-        blocs.push(
+        aPoserBlocs.push(
           ligne(
             <>
               <span style={{ color: TXT, fontWeight: 700, fontSize: 13.5 }}>{s.p.symbol}</span>
@@ -659,6 +688,8 @@ export default function TradingPlan({
       }
     }
 
+    if (aPoserBlocs.length) blocs.push(<div key="gr-poser" className={dayOver ? "tp-off" : undefined}>{aPoserBlocs}</div>);
+
     // ---- Ordres posés, chez le courtier ----
     const chezLeCourtier = posed.filter((o) => o.day === day && pairOf(o.symbol));
     if (chezLeCourtier.length) {
@@ -668,12 +699,14 @@ export default function TradingPlan({
 
     // ---- Ce qui ne se fera pas, ou pas maintenant ----
     // Une rangée par paire, comme le gabarit : un titre de rubrique, puis les
-    // paires l'une sous l'autre avec leur jauge.
+    // paires l'une sous l'autre avec leur jauge. Le tout dans un conteneur,
+    // pour pouvoir le griser d'un coup quand la journée est finie.
+    const rubriques: React.ReactNode[] = [];
     const attente = par(1).filter((s) => s.attente);
     if (attente.length) {
-      blocs.push(section("TOUCHÉES HORS FENÊTRE · EN ATTENTE DE RÉARMEMENT", ORANGE));
+      rubriques.push(section("TOUCHÉES HORS FENÊTRE · EN ATTENTE DE RÉARMEMENT", ORANGE));
       for (const s of attente)
-        blocs.push(
+        rubriques.push(
           rangee(
             `att${s.p.symbol}`,
             s.p.symbol,
@@ -689,9 +722,9 @@ export default function TradingPlan({
     }
     const skip = par(3);
     if (skip.length) {
-      blocs.push(section(`SKIP AUJOURD'HUI · OUVERT À MOINS DE ${ECART_OUVERTURE_TICKS} TK DE LA ZONE`, FAINT));
+      rubriques.push(section(`SKIP AUJOURD'HUI · OUVERT À MOINS DE ${ECART_OUVERTURE_TICKS} TK DE LA ZONE`, FAINT));
       for (const s of skip)
-        blocs.push(
+        rubriques.push(
           rangee(
             `skip${s.p.symbol}`,
             s.p.symbol,
@@ -705,9 +738,9 @@ export default function TradingPlan({
         );
     }
     if (potentiels.length) {
-      blocs.push(section("POURRAIT ATTEINDRE LA ZONE AUJOURD'HUI", ORANGE));
+      rubriques.push(section("POURRAIT ATTEINDRE LA ZONE AUJOURD'HUI", ORANGE));
       for (const s of potentiels)
-        blocs.push(
+        rubriques.push(
           rangee(
             `pot${s.p.symbol}`,
             s.p.symbol,
@@ -722,9 +755,9 @@ export default function TradingPlan({
         );
     }
     if (horsPortee.length) {
-      blocs.push(section("LOIN · HORS DE PORTÉE AUJOURD'HUI", FAINT));
+      rubriques.push(section("LOIN · HORS DE PORTÉE AUJOURD'HUI", FAINT));
       for (const s of horsPortee)
-        blocs.push(
+        rubriques.push(
           rangee(
             `loin${s.p.symbol}`,
             s.p.symbol,
@@ -737,6 +770,8 @@ export default function TradingPlan({
           )
         );
     }
+    if (rubriques.length) blocs.push(<div key="gr-rub" className={dayOver ? "tp-off" : undefined}>{rubriques}</div>);
+
     const finis = orders.filter((o) => (o.status === "closed" && o.day === day) || (o.status === "cancelled" && o.day === day));
     if (finis.length) {
       blocs.push(section(`FINI AUJOURD'HUI · ${money(dayPnl)}`, FAINT));
@@ -1122,234 +1157,316 @@ export default function TradingPlan({
     </>
   );
 
+  /**
+   * La rangée d'un ordre, telle que le gabarit la dessine : trois colonnes —
+   * la paire, ce qu'il faut en savoir, et à droite son état avec sa jauge et
+   * le geste qui va avec.
+   *
+   * C'était une carte, et une carte au milieu d'un panneau de rangées se lit
+   * comme un corps étranger : les codes de paire ne s'alignent plus, les
+   * distances non plus, et l'œil doit recommencer à chercher à chaque bloc.
+   * Les deux états que le gabarit ne couvre pas — saisir l'heure de
+   * remplissage, choisir la sortie — ouvrent un panneau SOUS la rangée plutôt
+   * que de la gonfler.
+   */
   const carteOrdre = (o: PlanOrderRow) => {
-            const p = pairOf(o.symbol);
-            const st = closing === o.id && o.status === "filled" ? "closing" : o.status;
-            const v = orderView(o, st);
-            return (
-              <article key={o.id} style={{ padding: 12, borderBottom: "1px solid #1A1A1A", opacity: st === "closed" || st === "cancelled" ? 0.7 : 1, boxShadow: st === "closed" || st === "cancelled" ? "none" : `inset 3px 0 0 ${st === "pending" ? BUY : st === "proposed" ? ORANGE : GAIN}` }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <span style={{ color: TXT, fontWeight: 700, fontSize: 15 }}>{o.symbol}</span>
-                  <span style={{ fontSize: 11, fontWeight: 700, padding: "1px 6px", background: o.side === "Long" ? BUY : SELL, color: "#000" }}>{sideText(o.side)}</span>
-                  <span style={{ fontSize: 11, fontWeight: 700, padding: "1px 6px", ...v.badge[1] }}>{v.badge[0]}</span>
-                  <span style={{ marginLeft: "auto", fontSize: 13, fontWeight: 700, color: TXT }}>{px(o.entry, o.symbol)}</span>
-                </div>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 12, fontSize: 11, marginTop: 5 }}>
-                  <span style={{ color: DIM }}>ZONE {px(o.level, o.symbol)}</span>
-                  <span style={{ color: LOSS }}>SL {px(o.sl, o.symbol)}</span>
+    const p = pairOf(o.symbol);
+    const st = closing === o.id && o.status === "filled" ? "closing" : o.status;
+    const v = orderView(o, st);
+    const q = quotes[o.symbol];
+    const attend = st === "proposed" || st === "pending";
+    const d = attend ? distanceOrdre(o) : null;
+    const imminent = !!d && d.ticks <= IMMINENT_TK;
+    const b = botView(o);
+    const tenu = st === "filled" || st === "closing";
+
+    /*
+      Le trait à tracer sur la chart, tant que l'ordre attend. La couleur
+      écrite sur la ligne prime ; à défaut on la redéduit du niveau, pour que
+      les ordres créés avant que ce champ existe s'affichent aussi. C'est une
+      consigne de dessin et pas une décoration : le bot pose SUR ce trait.
+    */
+    const trait = attend ? ((o.lineColor as Couleur | null) ?? (p ? couleurDuNiveau(p.levels, o.level, couleurs[o.symbol]) : null)) : null;
+
+    /*
+      Où en est la position, en ticks. Le gabarit met ce chiffre exactement là
+      où un ordre qui attend met sa distance : même colonne, même graisse, et
+      on lit la colonne sans savoir d'avance ce qu'elle contient.
+    */
+    const pnlTk = tenu && p && q && !q.perimee ? Math.round(((q.price - o.entry) / p.tick) * (o.side === "Long" ? 1 : -1)) : null;
+
+    const fond = st === "proposed" ? "#0E1F14" : st === "pending" && (imminent || dayOver) ? "#1F1608" : undefined;
+    const liseré = st === "closed" || st === "cancelled" ? undefined : st === "pending" ? (imminent || dayOver ? ORANGE : BUY) : GAIN;
+
+    /** Une ligne secondaire de la colonne du milieu : 11 px, grise. */
+    const sous = (contenu: React.ReactNode, couleur = DIM, haut = 3) => (
+      <span style={{ display: "block", fontSize: 11, marginTop: haut, color: couleur }}>{contenu}</span>
+    );
+
+    /* La colonne de droite : l'état, sa jauge, et le geste. */
+    const droite: React.ReactNode[] = [];
+    if (st === "proposed") {
+      droite.push(<span key="e">{etiquette("● À POSER", GAIN, "#000", true)}</span>);
+      droite.push(<span key="j">{jauge(d ? 100 - (d.ticks / MARGE_TICKS) * 70 : 30, GAIN)}</span>);
+    } else if (st === "pending") {
+      if (dayOver) droite.push(<span key="e">{etiquette("RETIRER MAINTENANT", LOSS, "#FFF")}</span>);
+      else if (imminent) {
+        droite.push(<span key="e">{etiquette("● IMMINENT", ORANGE, "#000", true)}</span>);
+        droite.push(<span key="j">{jauge(95, ORANGE)}</span>);
+      } else if (d) droite.push(<span key="j">{jauge(100 - d.ticks, BUY)}</span>);
+    } else if (tenu && v.exit) {
+      droite.push(
+        <span key="r" style={{ fontWeight: 700, fontSize: 13, color: v.exit.color }}>
+          {v.exit.left}
+        </span>
+      );
+      droite.push(<span key="j">{jauge(v.exit.pct, v.exit.barColor)}</span>);
+      droite.push(
+        <button key="b" type="button" onClick={() => setClosing(o.id)} style={{ ...btn(ORANGE), fontSize: 11.5, padding: "5px 12px" }}>
+          SORTI…
+        </button>
+      );
+    } else if (st === "closed" && o.pnl !== null) {
+      droite.push(
+        <span key="p" style={{ fontWeight: 700, fontSize: 13, color: o.pnl >= 0 ? GAIN : LOSS }}>
+          {money(o.pnl)}
+        </span>
+      );
+    }
+
+    return (
+      <div key={o.id}>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "40px minmax(0, 1fr) 124px",
+            gap: 10,
+            alignItems: "start",
+            padding: "9px 10px",
+            borderBottom: "1px solid #141414",
+            fontSize: 12.5,
+            background: fond,
+            boxShadow: liseré ? `inset 3px 0 0 ${liseré}` : undefined,
+            opacity: st === "closed" || st === "cancelled" ? 0.7 : 1,
+          }}
+        >
+          <span style={{ color: TXT, fontWeight: 700, fontSize: 13.5, paddingTop: 1 }}>{o.symbol}</span>
+          <span style={{ minWidth: 0 }}>
+            <span>
+              {etiquette(sideText(o.side), o.side === "Long" ? BUY : SELL)}
+              <span style={{ color: TXT, fontWeight: 700, marginLeft: 6 }}>{px(o.entry, o.symbol)}</span>
+              {d && (
+                <span style={{ marginLeft: 8, fontWeight: 700, fontSize: 14, color: imminent ? ORANGE : st === "proposed" ? GAIN : DIM }}>à {d.ticks} tk</span>
+              )}
+              {pnlTk !== null && (
+                <span style={{ marginLeft: 8, fontWeight: 700, fontSize: 14, color: pnlTk >= 0 ? GAIN : LOSS }}>
+                  {pnlTk >= 0 ? "+" : "−"}
+                  {Math.abs(pnlTk)} tk
+                </span>
+              )}
+              {!d && pnlTk === null && <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 700, padding: "1px 6px", ...v.badge[1] }}>{v.badge[0]}</span>}
+            </span>
+
+            {/* Les prix du plan : en ticks quand la position est tenue, parce
+                qu'une position se surveille en distance et non en prix. */}
+            {tenu && p ? (
+              sous(
+                <>
+                  <span style={{ color: LOSS }}>SL à {p.sl} tk</span> · <span style={{ color: GAIN }}>TP1 à {Math.round(Math.abs(o.tp1 - o.entry) / p.tick)} tk</span>
+                  {v.info ? ` · ${v.info}` : ""}
+                </>
+              )
+            ) : (
+              sous(
+                <>
+                  <span style={{ color: LOSS }}>SL {px(o.sl, o.symbol)}</span> ·{" "}
                   <span style={{ color: GAIN }}>
-                    TP {px(o.tp1, o.symbol)}
-                    {o.tp2 !== null ? ` → ${px(o.tp2, o.symbol)}` : ""}
+                    TP1 {px(o.tp1, o.symbol)}
+                    {o.tp2 !== null ? ` · TP2 ${px(o.tp2, o.symbol)}` : ""}
                   </span>
-                </div>
-                {/*
-                  La couleur du trait, tant que l'ordre attend. C'est une
-                  consigne de dessin, pas une décoration : le bot pose SUR ce
-                  trait. Sans couleur libre, il posera loin du niveau et le
-                  trader devra glisser l'ordre lui-même — la carte le dit
-                  plutôt que de le laisser découvrir.
-                */}
-                {(st === "proposed" || st === "pending") &&
-                  (() => {
-                    // La couleur écrite sur la ligne prime ; à défaut on la
-                    // redéduit du niveau, pour que les ordres créés avant que
-                    // ce champ existe s'affichent aussi.
-                    const c = (o.lineColor as Couleur | null) ?? (p ? couleurDuNiveau(p.levels, o.level, couleurs[o.symbol]) : null);
-                    if (!c || !TEINTES[c]) return null;
-                    return (
-                      <div style={{ fontSize: 11.5, marginTop: 6, display: "flex", alignItems: "center", gap: 6, color: DIM }}>
-                        <span style={{ width: 22, height: 3, background: TEINTES[c], display: "inline-block" }} />
-                        trait {NOMS[c]} à {px(o.level, o.symbol)}
-                      </div>
-                    );
-                  })()}
+                </>
+              )
+            )}
 
-                {v.info && <div style={{ fontSize: 11.5, marginTop: 6, color: v.infoColor }}>{v.info}</div>}
-                {(() => {
-                  const b = botView(o);
-                  if (!b) return null;
-                  return (
-                    <div style={{ fontSize: 11, marginTop: 5, color: b.couleur, display: "flex", alignItems: "center", gap: 8 }}>
-                      {b.texte}
-                      {b.renvoi && (
-                        <button type="button" disabled={pending} onClick={() => act(() => resendPlanOrder(o.id))} style={{ ...btn(ORANGE), fontSize: 11, padding: "3px 10px" }}>
-                          À REPRENDRE
-                        </button>
-                      )}
-                      {b.retrait && (
-                        <button type="button" disabled={pending} onClick={() => act(() => markPlanOrderPulled(o.id))} style={{ ...btn(GAIN), fontSize: 11, padding: "3px 10px" }}>
-                          RETIRÉ
-                        </button>
-                      )}
-                    </div>
-                  );
-                })()}
+            {attend && sous(<>zone {px(o.level, o.symbol)}{d ? ` · ${d.texte}` : ""}</>)}
 
-                {/*
-                  La distance à l'entrée, et la jauge du gabarit à côté : le
-                  chiffre dit combien, la barre dit à quel point, et c'est la
-                  barre qu'on voit en survolant la colonne. Pleine et orange
-                  quand l'entrée est à portée immédiate.
-                */}
-                {(st === "proposed" || st === "pending") &&
-                  (() => {
-                    const d = distanceOrdre(o);
-                    if (!d) return null;
-                    const imminent = d.ticks <= IMMINENT_TK;
-                    return (
-                      <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 5, flexWrap: "wrap" }}>
-                        <span style={{ fontSize: 11, color: imminent ? ORANGE : d.couleur, fontWeight: imminent ? 700 : 400 }}>{d.texte}</span>
-                        {jauge(imminent ? 95 : 100 - d.ticks, imminent ? ORANGE : st === "pending" ? BUY : GAIN)}
-                        {imminent && etiquette("● IMMINENT", ORANGE)}
-                      </div>
-                    );
-                  })()}
+            {tenu && v.exit && sous(
+              <>
+                SORTIE MAX{" "}
+                <b style={{ color: ORANGE, fontSize: 12.5 }}>
+                  {ctClock(v.exit.at)} CT · {berClock(v.exit.at)} BER
+                </b>
+              </>,
+              DIM,
+              6
+            )}
 
-                {st === "proposed" && (
-                  <div style={{ marginTop: 10 }}>
-                    <div style={{ fontSize: 11, color: "#A8A8A8", marginBottom: 6 }}>Préparé par le journal, rien n&apos;est envoyé.</div>
-                    {/* Même taille que partout ailleurs sur une carte : le geste
-                        le plus engageant ne doit pas être le plus gros bouton. */}
-                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                      <button type="button" disabled={pending} onClick={() => act(() => confirmPlanOrder(o.id))} style={{ ...btn(o.side === "Long" ? BUY : SELL, true), fontSize: 11.5, padding: "5px 12px" }}>
-                        POSÉ ✓
-                      </button>
-                      <button type="button" disabled={pending} onClick={() => act(() => refusePlanOrder(o.id))} style={{ ...btn("#999"), fontSize: 11.5, padding: "5px 12px" }}>
-                        IGNORER
-                      </button>
-                    </div>
-                  </div>
+            {trait && TEINTES[trait] && (
+              <span style={{ display: "block", fontSize: 11, marginTop: 3, color: DIM }}>
+                <span style={{ width: 22, height: 3, background: TEINTES[trait], display: "inline-block", verticalAlign: "middle", marginRight: 6 }} />
+                trait {NOMS[trait]} à {px(o.level, o.symbol)}
+              </span>
+            )}
+
+            {b && (
+              <span style={{ display: "block", fontSize: 11, marginTop: 3, color: b.couleur }}>
+                {b.texte}
+                {b.renvoi && (
+                  <button type="button" disabled={pending} onClick={() => act(() => resendPlanOrder(o.id))} style={{ ...btn(ORANGE), fontSize: 11, padding: "3px 10px", marginLeft: 8 }}>
+                    À REPRENDRE
+                  </button>
                 )}
-
-                {st === "pending" && filling !== o.id && (
-                  /*
-                    Trois gestes, trois boutons de même taille : il a été
-                    rempli, il n'aurait pas dû être là, ou le bot doit le
-                    reprendre. Le REMPLI occupait toute la largeur, ce qui en
-                    faisait le geste par défaut alors que c'est le plus
-                    engageant des trois.
-                  */
-                  <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 10, flexWrap: "wrap" }}>
-                    <button type="button" disabled={pending} onClick={() => setFilling(o.id)} style={{ ...btn(ORANGE, true), fontSize: 11.5, padding: "5px 12px" }}>
-                      REMPLI
-                    </button>
-                    <button type="button" disabled={pending} onClick={() => act(() => removePlanOrder(o.id))} style={{ ...btn("#999"), fontSize: 11.5, padding: "5px 12px" }}>
-                      ANNULER
-                    </button>
-                    <button type="button" disabled={pending} title="Le bot le reprend à son interrogation suivante" onClick={() => act(() => resendPlanOrder(o.id))} style={{ ...btn(BUY), fontSize: 11.5, padding: "5px 12px" }}>
-                      REPRENDRE
-                    </button>
-                  </div>
+                {b.retrait && (
+                  <button type="button" disabled={pending} onClick={() => act(() => markPlanOrderPulled(o.id))} style={{ ...btn(GAIN), fontSize: 11, padding: "3px 10px", marginLeft: 8 }}>
+                    RETIRÉ
+                  </button>
                 )}
+              </span>
+            )}
 
-                {st === "pending" && filling === o.id && (
-                  <div style={{ marginTop: 10, padding: 10, background: "#0D0D0D" }}>
-                    <div style={{ fontSize: 11, color: ORANGE, fontWeight: 700, marginBottom: 8 }}>À QUELLE HEURE ?</div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                      <input
-                        type="time"
-                        aria-label="Heure de remplissage (Berlin)"
-                        value={draft(o.id).time ?? ""}
-                        onChange={(e) => setDraft(o.id, { time: e.target.value })}
-                        style={{ ...input, flex: 1, fontSize: 14, padding: 8 }}
-                      />
-                      <button type="button" disabled={pending} onClick={() => { fillOrder(o); setFilling(null); }} style={{ ...btn(ORANGE, true), fontSize: 11.5, padding: "5px 12px" }}>
-                        OK
-                      </button>
-                    </div>
-                    <div style={{ color: DIM, fontSize: 10, marginTop: 4 }}>Heure de Berlin · vide = maintenant</div>
-                    <button type="button" onClick={() => setFilling(null)} style={{ ...btn("#999"), marginTop: 8, fontSize: 11.5, padding: "5px 12px" }}>
-                      RETOUR
-                    </button>
-                  </div>
-                )}
+            {/* La ligne en gras du gabarit : jusqu'à quand, ou pourquoi pas. */}
+            {st === "pending" && v.info && (
+              <span style={{ display: "block", marginTop: 7, fontSize: 11.5, fontWeight: 700, color: v.infoColor }}>
+                {v.infoColor === LOSS ? "⚠" : "✓"} {v.info}
+              </span>
+            )}
+            {st === "proposed" && (
+              <span style={{ display: "block", marginTop: 7, fontSize: 11.5, fontWeight: 700, color: GAIN }}>✓ Préparé par le journal, rien n&apos;est envoyé</span>
+            )}
 
-                {st === "filled" && v.exit && (
-                  <div style={{ marginTop: 10 }}>
-                    <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between" }}>
-                      <span style={{ fontSize: 11, color: "#A8A8A8" }}>
-                        SORTIE MAX <span style={{ color: ORANGE, fontWeight: 700, fontSize: 16 }}>{berClock(v.exit.at)}</span> BER
-                      </span>
-                      <span style={{ fontSize: 14, fontWeight: 700, color: v.exit.color }}>{v.exit.left}</span>
-                    </div>
-                    <div style={{ height: 6, background: "#1A1A1A", marginTop: 6 }}>
-                      <div style={{ height: "100%", width: `${v.exit.pct.toFixed(0)}%`, background: v.exit.barColor }} />
-                    </div>
-                    <div style={{ color: DIM, fontSize: 10, marginTop: 4 }}>
-                      {ctClock(v.exit.at)} CT · {v.exit.note}
-                    </div>
-                    <div style={{ display: "flex", gap: 6, marginTop: 10, flexWrap: "wrap" }}>
-                      <button type="button" onClick={() => setClosing(o.id)} style={{ ...btn(ORANGE, true), fontSize: 11.5, padding: "5px 12px" }}>
-                        SORTI…
-                      </button>
-                      <button type="button" disabled={pending} onClick={() => act(() => unfillPlanOrder(o.id))} style={{ ...btn("#999"), fontSize: 11.5, padding: "5px 12px" }}>
-                        PAS REMPLI
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {st === "closing" && p && (
-                  <div style={{ marginTop: 10, padding: 10, background: "#0D0D0D" }}>
-                    <div style={{ fontSize: 11, color: ORANGE, fontWeight: 700, marginBottom: 8 }}>COMMENT S&apos;EST TERMINÉ LE TRADE ?</div>
-                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                      {outcomeButtons(p).map(([k, label, c]) => (
-                        <button
-                          key={k}
-                          type="button"
-                          disabled={pending}
-                          onClick={() => act(() => closePlanOrder(o.id, k, 0).then(() => setClosing(null)))}
-                          style={{ ...btn(c), display: "flex", justifyContent: "space-between", padding: "10px 12px", fontSize: 13 }}
-                        >
-                          <span>{label}</span>
-                          <span>{money(pnlOf(p, k))}</span>
-                        </button>
-                      ))}
-                    </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 8, fontSize: 11, color: "#A8A8A8" }}>
-                      <span style={{ flex: 1 }}>TP1 + TRAIL, RUNNER +</span>
-                      <input type="number" aria-label="Ticks du runner" value={draft(o.id).trail ?? ""} onChange={(e) => setDraft(o.id, { trail: e.target.value })} style={{ ...input, width: 60, fontSize: 14, padding: 7 }} />
-                      <button type="button" disabled={pending} onClick={() => act(() => closePlanOrder(o.id, "TRAIL", Number(draft(o.id).trail) || 0).then(() => setClosing(null)))} style={{ ...btn(GAIN), fontSize: 12, padding: "8px 12px" }}>
-                        OK
-                      </button>
-                    </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, fontSize: 11, color: "#A8A8A8" }}>
-                      <span style={{ flex: 1 }}>DURÉE MAX / AUTRE ($)</span>
-                      <input type="number" aria-label="P&L en dollars" value={draft(o.id).other ?? ""} onChange={(e) => setDraft(o.id, { other: e.target.value })} style={{ ...input, width: 60, fontSize: 14, padding: 7 }} />
-                      <button type="button" disabled={pending} onClick={() => act(() => closePlanOrder(o.id, "TIME", Number(draft(o.id).other) || 0).then(() => setClosing(null)))} style={{ ...btn("#E6E6E6"), fontSize: 12, padding: "8px 12px" }}>
-                        OK
-                      </button>
-                    </div>
-                    <button type="button" onClick={() => setClosing(null)} style={{ ...btn("#999"), width: "100%", marginTop: 8, padding: 7 }}>
-                      RETOUR
-                    </button>
-                  </div>
-                )}
-
-                {st === "closed" && (
+            {st === "closed" && (
+              <>
+                {sous(
                   <>
-                    <div style={{ fontSize: 11, color: "#A8A8A8", marginTop: 6, lineHeight: 1.5 }}>
-                      {OUTCOME_TEXT[(o.outcome ?? "TIME") as Outcome]}
-                      {o.filledAt ? ` · rempli ${berClock(new Date(o.filledAt).getTime())} BER` : ""}
-                    </div>
-                    {o.tradeId && (
-                      <Link href={`/trades/${o.tradeId}`} style={{ display: "block", marginTop: 6, fontSize: 11.5, color: BUY, textDecoration: "none" }}>
-                        ✓ Ajouté à tes Trades →
-                      </Link>
-                    )}
+                    {OUTCOME_TEXT[(o.outcome ?? "TIME") as Outcome]}
+                    {o.filledAt ? ` · rempli ${berClock(new Date(o.filledAt).getTime())} BER` : ""}
                   </>
                 )}
-
-                {st === "cancelled" && (
-                  <>
-                    <div style={{ fontSize: 11, color: ORANGE, marginTop: 6, lineHeight: 1.5 }}>{o.cancelReason}</div>
-                    <button type="button" disabled={pending} onClick={() => act(() => removePlanOrder(o.id))} style={{ ...btn("#999"), marginTop: 6, padding: "6px 10px" }}>
-                      RETIRER
-                    </button>
-                  </>
+                {o.tradeId && (
+                  <Link href={`/trades/${o.tradeId}`} style={{ display: "block", marginTop: 6, fontSize: 11.5, color: BUY, textDecoration: "none" }}>
+                    ✓ Ajouté à tes Trades →
+                  </Link>
                 )}
-              </article>
-            );
+              </>
+            )}
+            {st === "cancelled" && sous(o.cancelReason, ORANGE)}
+
+            {/* Les gestes, dans la colonne du milieu comme sur le gabarit. */}
+            {st === "proposed" && (
+              <span style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
+                <button type="button" disabled={pending} onClick={() => act(() => confirmPlanOrder(o.id))} style={{ ...btn(o.side === "Long" ? BUY : SELL, true), fontSize: 11.5, padding: "5px 12px" }}>
+                  POSÉ ✓
+                </button>
+                <button type="button" disabled={pending} onClick={() => act(() => refusePlanOrder(o.id))} style={{ ...btn("#999"), fontSize: 11.5, padding: "5px 12px" }}>
+                  IGNORER
+                </button>
+              </span>
+            )}
+            {st === "pending" && filling !== o.id && (
+              /*
+                Trois gestes de même taille : il a été rempli, il n'aurait pas
+                dû être là, ou le bot doit le reprendre. Le plus engageant ne
+                doit pas être le plus gros bouton.
+              */
+              <span style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
+                <button type="button" disabled={pending} onClick={() => setFilling(o.id)} style={{ ...btn(ORANGE, true), fontSize: 11.5, padding: "5px 12px" }}>
+                  REMPLI
+                </button>
+                <button type="button" disabled={pending} onClick={() => act(() => removePlanOrder(o.id))} style={{ ...btn("#999"), fontSize: 11.5, padding: "5px 12px" }}>
+                  ANNULER
+                </button>
+                <button type="button" disabled={pending} title="Le bot le reprend à son interrogation suivante" onClick={() => act(() => resendPlanOrder(o.id))} style={{ ...btn(BUY), fontSize: 11.5, padding: "5px 12px" }}>
+                  REPRENDRE
+                </button>
+              </span>
+            )}
+            {st === "filled" && v.exit && (
+              <span style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
+                <button type="button" disabled={pending} onClick={() => act(() => unfillPlanOrder(o.id))} style={{ ...btn("#999"), fontSize: 11.5, padding: "5px 12px" }}>
+                  PAS REMPLI
+                </button>
+              </span>
+            )}
+            {st === "cancelled" && (
+              <span style={{ display: "flex", gap: 6, marginTop: 8 }}>
+                <button type="button" disabled={pending} onClick={() => act(() => removePlanOrder(o.id))} style={{ ...btn("#999"), fontSize: 11.5, padding: "5px 12px" }}>
+                  RETIRER
+                </button>
+              </span>
+            )}
+          </span>
+          <span style={{ display: "flex", flexDirection: "column", gap: 5, alignItems: "flex-end", textAlign: "right" }}>{droite}</span>
+        </div>
+
+        {/* Sous la rangée : les deux saisies que le gabarit ne montre pas. */}
+        {st === "pending" && filling === o.id && (
+          <div style={{ padding: 10, background: "#0D0D0D", borderBottom: "1px solid #141414" }}>
+            <div style={{ fontSize: 11, color: ORANGE, fontWeight: 700, marginBottom: 8 }}>À QUELLE HEURE ?</div>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <input
+                type="time"
+                aria-label="Heure de remplissage (Berlin)"
+                value={draft(o.id).time ?? ""}
+                onChange={(e) => setDraft(o.id, { time: e.target.value })}
+                style={{ ...input, flex: 1, fontSize: 14, padding: 8 }}
+              />
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => {
+                  fillOrder(o);
+                  setFilling(null);
+                }}
+                style={{ ...btn(ORANGE, true), fontSize: 11.5, padding: "5px 12px" }}
+              >
+                OK
+              </button>
+            </div>
+            <div style={{ color: DIM, fontSize: 10, marginTop: 4 }}>Heure de Berlin · vide = maintenant</div>
+            <button type="button" onClick={() => setFilling(null)} style={{ ...btn("#999"), marginTop: 8, fontSize: 11.5, padding: "5px 12px" }}>
+              RETOUR
+            </button>
+          </div>
+        )}
+
+        {st === "closing" && p && (
+          <div style={{ padding: 10, background: "#0D0D0D", borderBottom: "1px solid #141414" }}>
+            <div style={{ fontSize: 11, color: ORANGE, fontWeight: 700, marginBottom: 8 }}>COMMENT S&apos;EST TERMINÉ LE TRADE ?</div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              {outcomeButtons(p).map(([k, label, c]) => (
+                <button
+                  key={k}
+                  type="button"
+                  disabled={pending}
+                  onClick={() => act(() => closePlanOrder(o.id, k, 0).then(() => setClosing(null)))}
+                  style={{ ...btn(c), display: "flex", justifyContent: "space-between", padding: "10px 12px", fontSize: 13 }}
+                >
+                  <span>{label}</span>
+                  <span>{money(pnlOf(p, k))}</span>
+                </button>
+              ))}
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 8, fontSize: 11, color: "#A8A8A8" }}>
+              <span style={{ flex: 1 }}>TP1 + TRAIL, RUNNER +</span>
+              <input type="number" aria-label="Ticks du runner" value={draft(o.id).trail ?? ""} onChange={(e) => setDraft(o.id, { trail: e.target.value })} style={{ ...input, width: 60, fontSize: 14, padding: 7 }} />
+              <button type="button" disabled={pending} onClick={() => act(() => closePlanOrder(o.id, "TRAIL", Number(draft(o.id).trail) || 0).then(() => setClosing(null)))} style={{ ...btn(GAIN), fontSize: 12, padding: "8px 12px" }}>
+                OK
+              </button>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, fontSize: 11, color: "#A8A8A8" }}>
+              <span style={{ flex: 1 }}>DURÉE MAX / AUTRE ($)</span>
+              <input type="number" aria-label="P&L en dollars" value={draft(o.id).other ?? ""} onChange={(e) => setDraft(o.id, { other: e.target.value })} style={{ ...input, width: 60, fontSize: 14, padding: 7 }} />
+              <button type="button" disabled={pending} onClick={() => act(() => closePlanOrder(o.id, "TIME", Number(draft(o.id).other) || 0).then(() => setClosing(null)))} style={{ ...btn("#E6E6E6"), fontSize: 12, padding: "8px 12px" }}>
+                OK
+              </button>
+            </div>
+            <button type="button" onClick={() => setClosing(null)} style={{ ...btn("#999"), width: "100%", marginTop: 8, padding: 7 }}>
+              RETOUR
+            </button>
+          </div>
+        )}
+      </div>
+    );
   };
 
   const orderView = (o: PlanOrderRow, st: string) => {
@@ -1735,7 +1852,7 @@ export default function TradingPlan({
         <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
           {/* Le résumé d'abord, les news dessous : ce qu'il faut faire,
               puis ce qui peut l'empêcher. */}
-        <Panel title="◆ LIVE · OÙ EST LE MARCHÉ" right="PRIX DIFFÉRÉ ~10 MIN · RELU CHAQUE MINUTE" style={{ borderColor: "#4A3410" }}>
+        <Panel title="◆ LIVE · OÙ EST LE MARCHÉ" right={enTeteLive} style={{ borderColor: "#4A3410" }}>
           {listeStatuts(false)}
         </Panel>
           <Panel title="NEWS DU JOUR" right={<StarFilter stars={stars} toggle={toggleStars} />} style={{ borderColor: "#4A3410" }}>
@@ -1917,7 +2034,12 @@ export default function TradingPlan({
               aria-expanded={summaryOpen}
               style={{ cursor: "pointer", width: "100%", textAlign: "left", border: 0, padding: "8px 12px", background: "#1F1608", color: ORANGE, fontSize: 11, fontWeight: 700, fontFamily: "inherit" }}
             >
-              {summaryOpen ? "▾" : "▸"} ◆ LIVE · OÙ EST LE MARCHÉ
+              <span style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  {summaryOpen ? "▾" : "▸"} ◆ LIVE · OÙ EST LE MARCHÉ
+                </span>
+                <span style={{ color: DIM, fontWeight: 500 }}>{enTeteLive}</span>
+              </span>
             </button>
             {summaryOpen && listeStatuts(true)}
           </section>
