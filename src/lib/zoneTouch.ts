@@ -52,6 +52,21 @@ const YAHOO: Record<string, string> = {
 /** Au-delà de ce trou, on reprend deux jours de bougies plutôt que deux heures. */
 const TROU_MAX_MS = 90 * 60000;
 
+/**
+ * Le premier passage après un démarrage relit la séance depuis son ouverture,
+ * en ignorant `seenUpTo`.
+ *
+ * Sans ça, un changement de règle ne s'applique jamais à la séance en cours :
+ * les bougies déjà dépouillées l'ont été sous l'ancienne règle et ne sont plus
+ * relues. C'est exactement ce qui est arrivé le 02.12.2026 — les passages dans
+ * une fenêtre ont commencé à compter, mais la touche du matin sur ZW avait déjà
+ * été lue, donc la zone restait jouable et l'alerte revenait.
+ *
+ * Ça coûte une lecture de deux jours par paire après chaque déploiement, une
+ * fois : 40 Ko au lieu de 9, et plus rien ensuite.
+ */
+let premierPassage = true;
+
 type Bougie = { t: number; h: number; l: number };
 
 /** Les bougies d'une minute, depuis un instant donné. */
@@ -105,9 +120,13 @@ export async function releverZones(plans: PairPlan[], blocking: Blocking[], day:
   ]);
   const vuJusqua = new Map(suivis.map((s) => [s.symbol, s.seenUpTo?.getTime() ?? null]));
   const dit: string[] = [];
+  // La relecture complète n'est consommée que si toutes les paires l'ont eue :
+  // une lecture ratée ne doit pas priver sa paire du rattrapage.
+  let toutesLues = true;
 
   for (const p of plans) {
-    const vu = vuJusqua.get(p.symbol) ?? null;
+    // Au premier passage après un démarrage, on oublie où on en était.
+    const vu = premierPassage ? null : (vuJusqua.get(p.symbol) ?? null);
     // Pas encore commencé, ou trop de retard : on reprend large.
     const large = vu === null || maintenant - vu > TROU_MAX_MS;
     const depuis = vu === null ? ouverture : vu + 1;
@@ -115,7 +134,10 @@ export async function releverZones(plans: PairPlan[], blocking: Blocking[], day:
     const b = await bougies(p.symbol, depuis, large);
     // Un échec ne touche à rien : `seenUpTo` ne bouge pas, le prochain passage
     // reprendra au même endroit.
-    if (typeof b === "string" || !b.length) continue;
+    if (typeof b === "string" || !b.length) {
+      toutesLues = false;
+      continue;
+    }
 
     const fenetres = orderWindows(p, day, blocking);
     const parZone = new Map(etats.filter((e) => e.symbol === p.symbol).map((e) => [e.level, { lastTouchAt: e.lastTouchAt.getTime(), awayTicks: e.awayTicks }]));
@@ -163,6 +185,7 @@ export async function releverZones(plans: PairPlan[], blocking: Blocking[], day:
 
     await prisma.sessionOpen.updateMany({ where: { symbol: p.symbol, day }, data: { seenUpTo: new Date(b[b.length - 1].t) } });
   }
+  if (toutesLues) premierPassage = false;
   return dit;
 }
 
