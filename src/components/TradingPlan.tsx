@@ -835,6 +835,13 @@ export default function TradingPlan({
      * le prix peut rouvrir de l'autre côté de la ligne et le sens serait faux.
      * Et rien si la paire a déjà tradé aujourd'hui, ou si cette ligne a déjà
      * son ordre — un trade par jour et par paire.
+     *
+     * Et rien hors des fenêtres d'ordres. Ça manquait, et ça ne se voyait pas :
+     * le prix n'était relevé que pendant les heures d'ordres, donc à 7h du
+     * matin la cotation était périmée et le bouton ne s'affichait pas. Depuis
+     * que la page relève elle-même, il proposait de vendre à des heures où le
+     * plan n'entre pas — ce que la pose automatique, elle, a toujours refusé.
+     * La limite du jour compte pareil : atteinte, on ne replace plus rien.
      */
     const siens = orders.filter((o) => o.day === day && o.symbol === p.symbol);
     const fini = siens.some((o) => o.status === "filled" || o.status === "closed");
@@ -847,7 +854,10 @@ export default function TradingPlan({
     return {
       texte: `${px(q.price, p.symbol)} · ${ecart} · il y a ${depuis(q.age)}`,
       couleur: Math.abs(q.ticks) <= p.sl ? GAIN : "#A8A8A8",
-      poser: fini || deja || hors ? null : { niveau: q.niveau, side, libelle: `PLACER ${side === "Long" ? "L'ACHAT" : "LA VENTE"} ${px(q.niveau, p.symbol)}` },
+      poser:
+        fini || deja || hors || !enFenetre || dayOver
+          ? null
+          : { niveau: q.niveau, side, libelle: `PLACER ${side === "Long" ? "L'ACHAT" : "LA VENTE"} ${px(q.niveau, p.symbol)}` },
     };
   };
 
