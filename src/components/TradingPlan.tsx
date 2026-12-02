@@ -942,6 +942,14 @@ export default function TradingPlan({
 
   const act = (f: () => Promise<unknown>) => start(async () => void (await f()));
 
+  /**
+   * Le bot pose-t-il ? Ça change ce que les boutons promettent : avec lui,
+   * confirmer un ordre le fait poser ; sans lui, ça ne fait qu'enregistrer ce
+   * que le trader vient de poser à la main. Et reprendre un ordre ne veut rien
+   * dire quand personne ne l'écoute.
+   */
+  const botOn = botActif(prefs.botMode);
+
   /** What an order's row says, the same on a desk and a phone. */
   /**
    * Ce que le bot Telegram a reçu de cet ordre.
@@ -951,12 +959,11 @@ export default function TradingPlan({
    * succès. `null` quand il n'y a rien à dire (ordre déjà clos).
    */
   const botView = (o: PlanOrderRow): { texte: string; couleur: string; renvoi: boolean; retrait?: boolean } | null => {
-    // Automatisation coupée : rien ne descend vers VolFix, et la ligne ne doit
-    // pas laisser croire qu'un bot s'en occupe. Ce qu'il a déjà fait avant la
-    // coupure continue de se lire.
-    if (!botActif(prefs.botMode) && !o.botSentAt && !o.botError) {
-      return o.status === "pending" ? { texte: "À POSER À LA MAIN DANS VOLFIX", couleur: ORANGE, renvoi: false } : null;
-    }
+    // Automatisation coupée : rien ne descend vers VolFix, et la ligne ne dit
+    // rien du bot — ni qu'il s'en occupe, ni qu'il faut faire son travail à sa
+    // place, ce que les boutons disent déjà. Ce qu'il a fait avant la coupure
+    // continue de se lire.
+    if (!botOn && !o.botSentAt && !o.botError) return null;
     // Reprendre n'a de sens que si le bot peut encore voir l'ordre : il ne lit
     // que les ordres posés et, pour un retrait, les annulés. Sur un ordre
     // rempli ou clos, l'échec se lit mais ne se rejoue pas.
@@ -1286,17 +1293,24 @@ export default function TradingPlan({
               6
             )}
 
+            {/* La couleur du trait à chercher sur la chart, sans la nommer :
+                le trait est devant ses yeux, il a juste besoin d'être sûr
+                duquel on parle. Le nom reste pour le survol et les lecteurs
+                d'écran, qui n'ont pas la couleur. */}
             {trait && TEINTES[trait] && (
-              <span style={{ display: "block", fontSize: 11, marginTop: 3, color: DIM }}>
-                <span style={{ width: 22, height: 3, background: TEINTES[trait], display: "inline-block", verticalAlign: "middle", marginRight: 6 }} />
-                trait {NOMS[trait]} à {px(o.level, o.symbol)}
+              <span style={{ display: "block", marginTop: 5 }}>
+                <span
+                  title={`Trait ${NOMS[trait]} à ${px(o.level, o.symbol)}`}
+                  aria-label={`Trait ${NOMS[trait]} à ${px(o.level, o.symbol)}`}
+                  style={{ width: 34, height: 3, background: TEINTES[trait], display: "inline-block", verticalAlign: "middle" }}
+                />
               </span>
             )}
 
             {b && (
               <span style={{ display: "block", fontSize: 11, marginTop: 3, color: b.couleur }}>
                 {b.texte}
-                {b.renvoi && (
+                {b.renvoi && botOn && (
                   <button type="button" disabled={pending} onClick={() => act(() => resendPlanOrder(o.id))} style={{ ...btn(ORANGE), fontSize: 11, padding: "3px 10px", marginLeft: 8 }}>
                     À REPRENDRE
                   </button>
@@ -1339,8 +1353,14 @@ export default function TradingPlan({
             {/* Les gestes, dans la colonne du milieu comme sur le gabarit. */}
             {st === "proposed" && (
               <span style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
-                <button type="button" disabled={pending} onClick={() => act(() => confirmPlanOrder(o.id))} style={{ ...btn(o.side === "Long" ? BUY : SELL, true), fontSize: 11.5, padding: "5px 12px" }}>
-                  POSÉ ✓
+                <button
+                  type="button"
+                  disabled={pending}
+                  title={botOn ? "Le bot le pose à son interrogation suivante" : "Enregistre l'ordre que tu viens de poser dans VolFix"}
+                  onClick={() => act(() => confirmPlanOrder(o.id))}
+                  style={{ ...btn(o.side === "Long" ? BUY : SELL, true), fontSize: 11.5, padding: "5px 12px" }}
+                >
+                  {botOn ? "POSER" : "ORDRE POSÉ ✓"}
                 </button>
                 <button type="button" disabled={pending} onClick={() => act(() => refusePlanOrder(o.id))} style={{ ...btn("#999"), fontSize: 11.5, padding: "5px 12px" }}>
                   IGNORER
@@ -1360,9 +1380,11 @@ export default function TradingPlan({
                 <button type="button" disabled={pending} onClick={() => act(() => removePlanOrder(o.id))} style={{ ...btn("#999"), fontSize: 11.5, padding: "5px 12px" }}>
                   ANNULER
                 </button>
-                <button type="button" disabled={pending} title="Le bot le reprend à son interrogation suivante" onClick={() => act(() => resendPlanOrder(o.id))} style={{ ...btn(BUY), fontSize: 11.5, padding: "5px 12px" }}>
-                  REPRENDRE
-                </button>
+                {botOn && (
+                  <button type="button" disabled={pending} title="Le bot le reprend à son interrogation suivante" onClick={() => act(() => resendPlanOrder(o.id))} style={{ ...btn(BUY), fontSize: 11.5, padding: "5px 12px" }}>
+                    REPRENDRE
+                  </button>
+                )}
               </span>
             )}
             {st === "filled" && v.exit && (
