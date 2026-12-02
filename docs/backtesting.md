@@ -214,6 +214,72 @@ On ne refait pas ces tests sans raison nouvelle.
   **Les deux ajoutées quand même le 02.12.2026**, à la demande du trader :
   le carnet ne bouge pas d'un dollar (6N 49 trades, 637 $/mois, DD 365 $,
   même configuration), elles sont là pour le jour où le prix y redescend.
+- **Le caractère d'un marché, et la stratégie qu'il appelle** (02.12,
+  `npx tsx scripts/caractere-marche.ts`). Six mesures par marché, aucune
+  stratégie jouée, aucun réglage à choisir — donc rien à sur-ajuster, et une
+  passe sur les bougies suffit. C'est le crible à passer AVANT de backtester
+  un marché : chaque famille de stratégies a besoin d'une propriété précise,
+  et sans elle inutile de faire traverser 476 cases au marché pour s'en
+  apercevoir.
+
+  | marché | SUITE | VARIANCE | EXPANSION | GAPS comblés | ROTATION | REJET |
+  |---|---|---|---|---|---|---|
+  | 6B | 54 % · +2,2 tk | 0,95 | 3,4 × | 13 % | 63 % | 39 % |
+  | 6E | 44 % · −0,6 tk | 0,92 | 3,2 × | 22 % | 60 % | 39 % |
+  | 6N | 46 % · −0,8 tk | 0,96 | 3,6 × | 13 % | 60 % | 42 % |
+  | 6C | 53 % · +2,0 tk | 0,90 | 3,3 × | 20 % | 55 % | 38 % |
+  | ZN | 50 % · +1,4 tk | 0,89 | 3,0 × | 26 % | 58 % | 41 % |
+  | **ZS** | **55 % · +10,0 tk** | 0,91 | 2,0 × | 27 % | 55 % | 44 % |
+  | **ZW** | **60 % · +8,1 tk** | 0,92 | 1,8 × | 17 % | 54 % | 43 % |
+
+  **Le crible est validé contre la recherche de 476 cases** : il prédit
+  correctement chaque famille là où il y a un échantillon. SUITE classe ZW et
+  ZS devant, 6E et 6N derrière — et le backtest de momentum, à règle
+  identique, donne ZS +687, ZW +97, 6E −291, 6N −232 $/mois. VARIANCE est sous
+  1 sur les sept marchés, et ORB comme la cassure meurent sur les sept. Les
+  gaps sont comblés 13 à 27 % du temps, loin sous 50 %, et les seuls gaps
+  admissibles du backtest étaient des « suites », pas des « fades ».
+
+  **Le partage est propre, et il explique le carnet** : les devises et ZN sont
+  des marchés de ROTATION (55–63 %, suite nulle ou négative) — la stratégie
+  des zones est exactement celle qu'ils appellent, et 6E, qui rotationne à
+  60 %, est la plus grosse ligne du carnet. **Les deux grains sont l'inverse** :
+  rotation la plus faible (54–55 %) et suite la plus forte (55–60 %, +8 à
+  +10 ticks). Aucun marché n'a de tendance au sens général ; ce que ZS et ZW
+  ont est une continuation **conditionnelle**, après un gros mouvement de nuit
+  seulement, ce qui explique qu'elle ne se présente que 50 à 60 fois par an.
+
+  **Pourquoi l'ORB meurt ici, en un chiffre** : l'expansion est forte sur les
+  devises (3,0 à 3,6 × le range d'ouverture) alors que le ratio de variance
+  est sous 1. Le range s'élargit donc **dans les deux sens** — le prix sort de
+  son ouverture par le haut puis par le bas. C'est la pire combinaison
+  possible pour une cassure, et ça rend compte des 6 000 à 17 000 $ de
+  drawdown mieux que tout ce qui avait été écrit avant.
+
+  **Les seuils de lecture** : SUITE > 55 % et ticks positifs → momentum a une
+  chance. VARIANCE > 1 → ORB et cassure. VARIANCE < 1 → zones, fade, gap-fade.
+  GAPS comblés > 60 % → fade du gap ; < 40 % → suite. ROTATION > 60 % → fade
+  de séance, et c'est la propriété dont vivent les zones. REJET > 55 % → fade
+  du plus haut/bas de la veille ; < 45 % → cassure. Un marché dont rien ne
+  dépasse n'a pas de caractère exploitable.
+
+  **Deux corrections de méthode faites en route.** (1) Le seuil de SUITE était
+  « 2 × le stop de la paire » : avec des stops de 12 à 25 ticks, ZS passait son
+  seuil 69 fois et 6B 15, et **les taux n'étaient pas comparables** — c'est ce
+  qui m'a fait écrire à tort que ZW échouait. Normalisé à 1 σ du mouvement du
+  marché lui-même, ZW passe devant ZS. (2) ROTATION mesurait le retour au
+  milieu du range **final** de la séance : une tautologie, un prix passe
+  forcément par le milieu de son propre range, et ça donnait 83–90 % partout.
+  Mesurée sur le milieu des deux premières heures, connu à 10h, elle donne
+  54–63 % et devient informative.
+
+  **Ce que ça change pour la suite** : un marché à essayer se crible en une
+  passe avant tout backtest. Pour ajouter une stratégie de tendance il faut un
+  marché à VARIANCE > 1, et **aucun des sept ne l'a** — donc soit l'univers
+  actuel est un univers de retour et la seule addition possible est le
+  momentum des grains, soit il faut cribler de nouveaux marchés. Le chargeur
+  lit désormais le schéma `ohlcv-1m` (quelques dizaines de Mo par marché et par
+  an, volume compris), donc le coût d'un essai est le téléchargement.
 - **Les six stratégies du « Guide Complet des Stratégies de Trading »** (02.12,
   les 7 paires, `npx tsx scripts/essai-doc.ts`). Le document donne des
   fourchettes inventées sur ES, NQ et FDAX ; ici les mêmes idées sur les
