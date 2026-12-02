@@ -214,6 +214,60 @@ On ne refait pas ces tests sans raison nouvelle.
   **Les deux ajoutées quand même le 02.12.2026**, à la demande du trader :
   le carnet ne bouge pas d'un dollar (6N 49 trades, 637 $/mois, DD 365 $,
   même configuration), elles sont là pour le jour où le prix y redescend.
+- **Les six stratégies du « Guide Complet des Stratégies de Trading »** (02.12,
+  les 7 paires, `npx tsx scripts/essai-doc.ts`). Le document donne des
+  fourchettes inventées sur ES, NQ et FDAX ; ici les mêmes idées sur les
+  marchés du carnet, sous les règles du compte (2h–14h moins les heures
+  exclues, blackout ±10 min, un trade par séance, 4 h max, plat à 16h, frais,
+  1 tick de glissement à l'entrée d'un stop et à chaque stop). Taille
+  normalisée au risque : ~400 $ par trade, 5 contrats au plus. Réglage choisi
+  sur la 1re moitié de l'année, jugé sur la 2e.
+  **Le document n'a pas d'avantage sur ces marchés : 9 réglages sur 42
+  tiennent les deux moitiés, là où le hasard en donnerait 21.** Pire que le
+  hasard, ce qui se comprend : quatre des six idées sont des cassures, et ces
+  marchés paient le retour à la moyenne. ORB, cassure de niveau récent, fade
+  de l'extrême de séance et plus haut/bas de la veille sont morts sur les 7
+  paires, souvent avec 6 000 à 17 000 $ de drawdown.
+  **Deux pièges du harnais, corrigés, et ils valaient tout le résultat.** (1)
+  Un ordre stop dont le prix est déjà dépassé quand l'ordre devient posable ne
+  se remplit pas à son prix : il part au marché. Sans ça, ZS, ZW et 6N — les
+  paires qui excluent leurs heures du matin — s'offraient le mouvement de la
+  nuit : ZS momentum passait de 2 617 à 687 $/mois, 6N ORB de 1 912 à 282, ZW
+  gap de +765 à −632. (2) Rempli loin de son prix, le trade garde son stop
+  structurel, donc son risque grandit et sa taille baisse ; déplacer le stop
+  avec l'entrée reviendrait à courir après le prix sans jamais le payer.
+  **Un seul survivant, et c'est du momentum sur ZS** — la famille que le
+  document classe « faible à moyenne » pour une prop firm, donc sa
+  recommandation est fausse ici. La règle : à 2h CT, si le prix a bougé d'au
+  moins **2 × le stop de la paire (24 ticks) sur les 10 h précédentes**, ordre
+  stop au prix de 2h dans le sens du mouvement, **posable dès 8h** (première
+  heure de ZS) — rempli au marché si le prix est déjà au-delà, sinon sur le
+  retour à travers le prix de 2h. Stop au départ du mouvement, plafonné à
+  32 ticks pour 1 contrat (400 $) ; **cible 2R**, 4 h max. **53 trades par an,
+  60 % de gagnants, 1re moitié +376 → 2e +687 $/mois, 1 712 $ de drawdown
+  seule.**
+  **Le voisinage tient, ce qui est rare** : les 12 réglages de la famille
+  gagnent sur la 2e moitié, et les 6 du seuil « 2 × stop » gagnent sur les
+  deux moitiés (373 à 707 $/mois) — un plateau, pas un pic. Et le signal est
+  bien du momentum à deux étages : lu à l'heure de l'entrée (8h) au lieu de
+  2h, **les 12 réglages perdent** (−14 à −645) et les gagnants tombent de
+  57-60 % à 37-47 %. Il faut un mouvement établi avant 2h **puis** confirmé
+  jusqu'à 8h ; la part des séances où le prix revient contre le signal entre
+  2h et 8h gagne bien moins (93 à 223 contre 346 à 585).
+  **Ce qui décide : son drawdown ne tombe pas les mêmes jours que celui des
+  zones.** Ajoutée au carnet : **4 044 → 4 575 $/mois (+531), et le drawdown
+  BAISSE de 824 à 794 $** malgré ses 1 712 en solo. La pire journée passe de
+  −638 à **−488**, donc sous la limite personnelle de 500 $/jour que le carnet
+  enfreint aujourd'hui deux fois. Même effet en plus petit sur **6N momentum**
+  (+267 $/mois, DD 824 → 630) et **6E momentum** (+55, DD 804). Le test de
+  corrélation ne faisait pas partie de la sélection : c'est une confirmation
+  indépendante.
+  **La réserve, et elle est sérieuse** : 1re moitié +376, 2e +687 — presque le
+  double. C'est la signature de régime déjà identifiée pour l'ORB (« pas
+  d'edge mais un régime »), les grains ayant tendance sur mai-novembre 2026.
+  **Sur un an on ne peut pas distinguer un régime d'un avantage.** À suivre en
+  papier, pas à ajouter au plan, et à retrancher sur 3 ans quand l'historique
+  sera téléchargé en `ohlcv-1m`.
 - **La VWAP comme filtre de sélection sur les zones** (02.12, les 7 paires,
   `npx tsx scripts/essai-vwap.ts`). L'idée : mettre un chiffre sur la seule
   règle du plan qui n'en a jamais eu — « un prix qui traîne sur un niveau
