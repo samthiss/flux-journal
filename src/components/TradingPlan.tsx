@@ -844,7 +844,15 @@ export default function TradingPlan({
     const enAttente = !ecartee && consommee(usee?.ecart);
     const q = quotes[p.symbol];
     const ticks = q && !q.perimee ? Math.abs(Math.round((q.price - L) / p.tick)) : null;
-    const proche = ticks !== null && !ecartee && !enAttente && ticks <= p.sl;
+    /*
+      Les seuils de LIVE, pour que les deux sections disent la même chose de
+      la même paire au même moment : une zone parle à partir de deux stops,
+      comme `marcheView`. Au stop de la paire seul, ZN se taisait à 15 ticks
+      là où ZW parlait à 15 — même distance, parce que le stop de ZN est 12 et
+      celui de ZW 15 — alors que le journal, lui, prépare l'ordre à 20 ticks
+      sur toutes les paires.
+    */
+    const proche = ticks !== null && !ecartee && !enAttente && ticks <= 2 * p.sl;
 
     if (ecartee)
       return {
@@ -861,7 +869,10 @@ export default function TradingPlan({
     if (proche)
       return {
         ecartee, enAttente, proche: true,
-        couleur: ticks! <= MARGE_TICKS ? GAIN : TXT,
+        // Vert = le journal prépare l'ordre, et ces 20 ticks sont les mêmes
+        // pour toutes les paires. Blanc à un stop, gris au-delà : à portée,
+        // mais pas encore de quoi regarder la chart.
+        couleur: ticks! <= MARGE_TICKS ? GAIN : ticks! <= p.sl ? TXT : "#A8A8A8",
         note: `à ${ticks} ticks de la zone${ticks! <= MARGE_TICKS ? " · ordre imminent" : ""}`,
       };
     return { ecartee, enAttente, proche: false, couleur: DIM, note: null as string | null };
