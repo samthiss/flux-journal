@@ -32,7 +32,7 @@ import { ageMin, cotations, ligneLaPlusProche } from "@/lib/quotes";
 import { BLACKOUT_MS, COTATION_MAX_MIN, MARGE_TICKS, RESTE_MIN, afterMs, blocksFor, consommee, ecarteeParLOuverture, orderPrices, orderWindows, type Blocking, type PairPlan } from "@/lib/tradingPlan";
 import { fmtPrice } from "@/lib/databento/format";
 import { noterEvenement } from "@/lib/planEvents";
-import { lotsPour } from "@/lib/planSize";
+import { LOTS_BASE, lotsPour } from "@/lib/planSize";
 import { couleurDuNiveau, NOMS } from "@/lib/lineColors";
 import { couleursDesNiveaux } from "@/lib/planData";
 import { ouvertures } from "@/lib/sessionOpen";
@@ -133,10 +133,19 @@ export async function posesAutomatiques(now: number, plans: PairPlan[], blocking
     poses.push(`${c.symbol} ${side} ${fmtPrice(proche.niveau, c.symbol, p.tick)}`);
     duJour.push(o);
 
-    // La couleur est rappelée dans la notification : c'est sur ce trait que le
-    // bot va poser, et c'est le seul endroit que le trader lit depuis son
-    // téléphone.
-    const quoi = `${side === "Long" ? "Achat" : "Vente"} ${fmtPrice(proche.niveau, c.symbol, p.tick)} · entrée ${fmtPrice(px.entry, c.symbol, p.tick)} · SL ${fmtPrice(px.sl, c.symbol, p.tick)} · trait ${NOMS[lineColor]}`;
+    /*
+      La couleur est rappelée dans la notification : c'est sur ce trait que le
+      bot va poser, et c'est le seul endroit que le trader lit depuis son
+      téléphone.
+
+      La TAILLE y est aussi dès qu'elle sort des 2 lots, et en tête du
+      message. Le signal la porte, mais le template VolFix ne la lit pas
+      encore : c'est donc le trader qui l'applique à la main, et il ne le fera
+      que s'il la voit avant de cliquer. À 2 lots, rien n'est dit — c'est le
+      cas de toujours.
+    */
+    const taille = lots === LOTS_BASE ? "" : `${lots} LOTS · `;
+    const quoi = `${taille}${side === "Long" ? "Achat" : "Vente"} ${fmtPrice(proche.niveau, c.symbol, p.tick)} · entrée ${fmtPrice(px.entry, c.symbol, p.tick)} · SL ${fmtPrice(px.sl, c.symbol, p.tick)} · trait ${NOMS[lineColor]}`;
     await noterEvenement({
       day,
       symbol: c.symbol,
