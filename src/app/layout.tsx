@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
-import { Space_Grotesk, JetBrains_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import TerminalSidebar, { type SidebarStatus } from "@/components/TerminalSidebar";
 import { AgentProvider } from "@/components/agent/AgentProvider";
 import { SESSION_COOKIE, authConfig, verifySessionToken } from "@/lib/auth";
@@ -13,16 +13,35 @@ import { dayKey, isNightBerlin } from "@/lib/tradingPlan";
 import { sessionDate } from "@/lib/databento/clock";
 import "./globals.css";
 
-const spaceGrotesk = Space_Grotesk({
+/*
+  Les deux polices sont dans le dépôt, et non chargées chez Google au build.
+
+  `next/font/google` les télécharge pendant `npm run build`, et cet appel
+  réseau échouait environ une fois sur trois — quatre builds perdus le
+  02.12.2026, dont un qui retardait un correctif attendu. Un build ne doit pas
+  dépendre d'un serveur extérieur.
+
+  Ce sont les fichiers `latin` servis par Google, et ce sont des polices
+  VARIABLES : un seul fichier par famille porte toutes les graisses (les quatre
+  URL de 400 à 700 pointaient le même woff2, md5 identiques). D'où `weight`
+  donné comme une plage plutôt que comme une liste — 400 à 700, les graisses
+  que le journal utilise.
+
+  Les noms de variables CSS ne changent pas : rien d'autre dans l'application
+  n'a à être touché.
+*/
+const spaceGrotesk = localFont({
+  src: "./fonts/SpaceGrotesk-latin.woff2",
   variable: "--font-space-grotesk",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+  weight: "400 700",
+  display: "swap",
 });
 
-const jetbrainsMono = JetBrains_Mono({
+const jetbrainsMono = localFont({
+  src: "./fonts/JetBrainsMono-latin.woff2",
   variable: "--font-jetbrains-mono",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+  weight: "400 700",
+  display: "swap",
 });
 
 export const metadata: Metadata = {
