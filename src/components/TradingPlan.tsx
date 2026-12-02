@@ -17,7 +17,6 @@ import {
   berClock,
   blocksFor,
   ctClock,
-  orderPrices,
   orderWindows,
   parseDay,
   pnlOf,
@@ -366,7 +365,6 @@ export default function TradingPlan({
   const proposes = orders.filter((o) => o.status === "proposed" && o.day === day);
   const contracts = live.reduce((a, o) => a + (pairOf(o.symbol)?.lots ?? 2), 0);
   const worstStop = Math.max(0, ...pairs.map((p) => p.sl * p.tickValue * p.lots));
-  const hasOrder = (s: string, level: number, side: string) => orders.some((o) => o.symbol === s && o.side === side && Math.abs(o.level - level) < 1e-9 && o.status !== "cancelled" && o.day === day);
 
   /** Where a posed order stands: when to pull it, or that it should not be there. */
   const pullOf = (o: PlanOrderRow) => {
@@ -1495,71 +1493,40 @@ export default function TradingPlan({
                       */}
                       {on && (
                         <div style={{ padding: "2px 10px 10px 50px" }}>
-                          <div style={{ display: "grid", gridTemplateColumns: "84px minmax(0, 1fr) 12px minmax(0, 1fr)", gap: 8, padding: "5px 0", color: DIM, fontSize: 10.5, borderBottom: "1px solid #2E2E2E" }}>
-                            <span>NIVEAU</span>
-                            <span style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 8, padding: "0 6px", textAlign: "right" }}>
-                              <span style={{ color: BUY }}>ACHAT</span>
-                              <span>SL</span>
-                              <span>TP1</span>
-                              <span>TP2</span>
-                            </span>
-                            <span />
-                            <span style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 8, padding: "0 6px", textAlign: "right" }}>
-                              <span style={{ color: SELL }}>VENTE</span>
-                              <span>SL</span>
-                              <span>TP1</span>
-                              <span>TP2</span>
-                            </span>
+                          {/*
+                            Les zones de la paire, et la couleur du trait à
+                            tracer pour chacune. Rien d'autre : les prix
+                            d'entrée, de stop et d'objectif se calculent du
+                            niveau et du réglage de la paire, et c'est LIVE qui
+                            les montre sur l'ordre dont c'est le tour. Les lire
+                            ici en quarante lignes ne servait qu'à les chercher.
+                          */}
+                          <div style={{ display: "grid", gridTemplateColumns: "22px 1fr", gap: 10, padding: "5px 0", color: DIM, fontSize: 10.5, borderBottom: "1px solid #2E2E2E" }}>
+                            <span>TRAIT</span>
+                            <span>ZONE</span>
                           </div>
                           {p.levels.map((L) => {
-                            const o = orderPrices(p, L);
                             // La séance a ouvert dessus : écartée pour la
                             // journée, et la pose automatique l'ignore déjà.
                             const { ecartee, enAttente, proche, couleur, note } = etatZone(p, L);
-                            const zone = (side: "Long" | "Short") => {
-                              const q = side === "Long" ? o.buy : o.sell;
-                              const has = hasOrder(p.symbol, L, side);
-                              const c = side === "Long" ? BUY : SELL;
-                              return (
-                                <button
-                                  type="button"
-                                  disabled={pending || has}
-                                  onClick={() => act(() => addPlanOrder(day, p.symbol, L, side))}
-                                  title={has ? "Ordre déjà ajouté" : `Ajouter cet ordre ${side === "Long" ? "d'achat" : "de vente"}`}
-                                  aria-label={`${side === "Long" ? "Achat" : "Vente"} ${p.symbol} à ${px(q.entry, p.symbol)}`}
-                                  className="plan-zone"
-                                  data-side={side}
-                                  style={{
-                                    cursor: has ? "default" : "pointer",
-                                    display: "grid",
-                                    gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
-                                    gap: 8,
-                                    padding: "3px 6px",
-                                    fontFamily: "inherit",
-                                    fontSize: "inherit",
-                                    color: "inherit",
-                                    textAlign: "right",
-                                    border: has ? `1px solid ${c}` : "1px dashed transparent",
-                                    background: has ? `${c}1A` : "transparent",
-                                  }}
-                                >
-                                  <span style={{ color: TXT }}>{px(q.entry, p.symbol)}</span>
-                                  <span style={{ color: LOSS }}>{px(q.sl, p.symbol)}</span>
-                                  <span style={{ color: GAIN }}>{px(q.tp1, p.symbol)}</span>
-                                  <span style={{ color: GAIN }}>{q.tp2 ? px(q.tp2, p.symbol) : "—"}</span>
-                                </button>
-                              );
-                            };
+                            /*
+                              La couleur du trait à tracer sur la chart pour ce
+                              niveau. Attachée au niveau et pas à l'ordre : un
+                              ordre posé tout seul part dans les vingt secondes,
+                              et un trait qu'on découvrirait à ce moment-là
+                              serait tracé trop tard. Le trait vit sur la chart,
+                              le niveau aussi.
+                            */
+                            const c = couleurDuNiveau(p.levels, L, couleurs[p.symbol]);
                             return (
                               <div
                                 key={L}
-                                title={note ?? undefined}
                                 style={{
                                   display: "grid",
-                                  gridTemplateColumns: "10px 84px minmax(0, 1fr) 12px minmax(0, 1fr)",
-                                  gap: 8,
-                                  alignItems: "center",
-                                  padding: "2px 0",
+                                  gridTemplateColumns: "22px 1fr",
+                                  gap: 10,
+                                  alignItems: "start",
+                                  padding: "4px 0",
                                   opacity: ecartee ? 0.4 : enAttente ? 0.75 : 1,
                                   // La ligne entière passe au vert quand le
                                   // marché est à portée : c'est ce qu'on
@@ -1568,41 +1535,30 @@ export default function TradingPlan({
                                   boxShadow: proche && couleur === GAIN ? `inset 3px 0 0 ${GAIN}` : undefined,
                                 }}
                               >
+                                <button
+                                  type="button"
+                                  disabled={pending}
+                                  onClick={() => act(() => setLevelColor(p.symbol, L, couleurSuivante(c)))}
+                                  title={`Trait ${NOMS[c]} — clique pour passer en ${NOMS[couleurSuivante(c)]}`}
+                                  aria-label={`Couleur de la zone ${px(L, p.symbol)} : ${NOMS[c]}. Cliquer pour ${NOMS[couleurSuivante(c)]}.`}
+                                  style={{ height: 17, padding: 0, border: "none", background: "transparent", cursor: pending ? "default" : "pointer", display: "flex", alignItems: "center" }}
+                                >
+                                  <span style={{ width: "100%", height: 3, background: TEINTES[c] }} />
+                                </button>
                                 {/*
-                                  La couleur du trait à tracer sur la chart pour
-                                  ce niveau. Ici et pas sur l'ordre : un ordre
-                                  posé tout seul part dans les vingt secondes,
-                                  et un trait qu'on découvrirait à ce moment-là
-                                  serait tracé trop tard. Le trait vit sur la
-                                  chart, le niveau aussi.
+                                  Le prix prend la couleur de son état, et la
+                                  raison tient la ligne du dessous : vert quand
+                                  le marché est à portée, orange quand la zone
+                                  attend de se réarmer, gris barré quand la
+                                  journée l'a écartée. La couleur se voit en
+                                  parcourant la liste, le texte dit pourquoi.
                                 */}
-                                {(() => {
-                                  const c = couleurDuNiveau(p.levels, L, couleurs[p.symbol]);
-                                  return (
-                                    <button
-                                      type="button"
-                                      disabled={pending}
-                                      onClick={() => act(() => setLevelColor(p.symbol, L, couleurSuivante(c)))}
-                                      title={`Trait ${NOMS[c]} — clique pour passer en ${NOMS[couleurSuivante(c)]}`}
-                                      aria-label={`Couleur de la zone ${px(L, p.symbol)} : ${NOMS[c]}. Cliquer pour ${NOMS[couleurSuivante(c)]}.`}
-                                      style={{ height: 10, padding: 0, border: "none", background: "transparent", cursor: pending ? "default" : "pointer", display: "flex", alignItems: "center" }}
-                                    >
-                                      <span style={{ width: "100%", height: 3, background: TEINTES[c] }} />
-                                    </button>
-                                  );
-                                })()}
-                                <span style={{ color: ecartee ? DIM : proche && couleur === GAIN ? GAIN : TXT, fontWeight: 700, textDecoration: ecartee ? "line-through" : undefined }}>
-                                  {px(L, p.symbol)}
+                                <span style={{ minWidth: 0 }}>
+                                  <span style={{ color: ecartee ? DIM : enAttente ? ORANGE : proche ? couleur : TXT, fontWeight: 700, textDecoration: ecartee ? "line-through" : undefined }}>
+                                    {px(L, p.symbol)}
+                                  </span>
+                                  {note && <span style={{ display: "block", color: couleur, fontSize: 10.5, marginTop: 1 }}>{note}</span>}
                                 </span>
-                                {zone("Long")}
-                                <span />
-                                {zone("Short")}
-                                {/* La raison occupe la largeur sous la ligne :
-                                    pourquoi la zone est morte, ou à combien le
-                                    marché en est. */}
-                                {note && (
-                                  <span style={{ gridColumn: "2 / -1", color: couleur, fontSize: 10.5, paddingBottom: 2 }}>{note}</span>
-                                )}
                               </div>
                             );
                           })}
@@ -1835,52 +1791,17 @@ export default function TradingPlan({
                   {/* Rien sur le marché ici non plus : PAIRES se lit, LIVE agit. */}
                 </button>
                 {on && (
-                  <div style={{ padding: "0 12px 12px", display: "flex", flexDirection: "column", gap: 8 }}>
+                  <div style={{ padding: "0 12px 12px", display: "flex", flexDirection: "column", gap: 2 }}>
+                    {/* Les zones et la couleur de leur trait, comme sur le
+                        bureau : les prix d'entrée, de stop et d'objectif se
+                        lisent dans LIVE, sur l'ordre dont c'est le tour. */}
                     {p.levels.map((L) => {
-                      const o = orderPrices(p, L);
                       // Les mêmes deux états que dans le tableau large : écartée
                       // pour la journée par l'ouverture, ou en attente d'un
                       // éloignement. Les montrer ici aussi, parce que c'est ce
                       // rendu-là qu'on lit sur le téléphone.
                       const { ecartee, enAttente, proche, couleur, note } = etatZone(p, L);
-                      const couleurZone = couleurDuNiveau(p.levels, L, couleurs[p.symbol]);
-                      const card = (side: "Long" | "Short") => {
-                        const q = side === "Long" ? o.buy : o.sell;
-                        const has = hasOrder(p.symbol, L, side);
-                        const c = side === "Long" ? BUY : SELL;
-                        return (
-                          <button
-                            type="button"
-                            disabled={pending || has}
-                            onClick={() => act(() => addPlanOrder(day, p.symbol, L, side))}
-                            aria-label={`${side === "Long" ? "Achat" : "Vente"} ${p.symbol} à ${px(q.entry, p.symbol)}`}
-                            className="plan-zone"
-                            data-side={side}
-                            style={{
-                              cursor: has ? "default" : "pointer",
-                              flex: 1,
-                              minWidth: 0,
-                              textAlign: "left",
-                              padding: "9px 10px",
-                              background: has ? `${c}1A` : "#0D0D0D",
-                              color: "#E6E6E6",
-                              fontFamily: "inherit",
-                              fontSize: 11,
-                              lineHeight: 1.5,
-                              border: `1px solid ${has ? c : side === "Long" ? "#1E4A5C" : "#4E2457"}`,
-                            }}
-                          >
-                            <span style={{ display: "block", color: c, fontWeight: 700, fontSize: 12 }}>
-                              {side === "Long" ? "ACHAT" : "VENTE"} {px(q.entry, p.symbol)}
-                            </span>
-                            <span style={{ display: "block", color: LOSS }}>SL {px(q.sl, p.symbol)}</span>
-                            <span style={{ display: "block", color: GAIN }}>
-                              TP {px(q.tp1, p.symbol)}
-                              {q.tp2 ? ` → ${px(q.tp2, p.symbol)}` : ""}
-                            </span>
-                          </button>
-                        );
-                      };
+                      const c = couleurDuNiveau(p.levels, L, couleurs[p.symbol]);
                       return (
                         <div
                           key={L}
@@ -1888,17 +1809,28 @@ export default function TradingPlan({
                             opacity: ecartee ? 0.4 : enAttente ? 0.75 : 1,
                             background: proche && couleur === GAIN ? "#0C1A10" : undefined,
                             boxShadow: proche && couleur === GAIN ? `inset 3px 0 0 ${GAIN}` : undefined,
-                            padding: proche && couleur === GAIN ? "4px 6px" : undefined,
+                            padding: "6px 6px",
+                            borderBottom: "1px solid #141414",
                           }}
                         >
-                          <div style={{ fontSize: 11, color: ecartee ? DIM : proche && couleur === GAIN ? GAIN : TXT, fontWeight: 700, marginBottom: 4, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                            <span style={{ width: 18, height: 3, background: TEINTES[couleurZone], flexShrink: 0 }} />
-                            <span style={{ textDecoration: ecartee ? "line-through" : undefined }}>ZONE {px(L, p.symbol)}</span>
-                            {note && <span style={{ color: couleur, fontWeight: 400, fontSize: 10 }}>{note}</span>}
-                          </div>
-                          <div style={{ display: "flex", gap: 6 }}>
-                            {card("Long")}
-                            {card("Short")}
+                          <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+                            {/* Le trait se change ici : il appartient au niveau,
+                                pas à l'ordre, et doit être tracé avant. */}
+                            <button
+                              type="button"
+                              disabled={pending}
+                              onClick={() => act(() => setLevelColor(p.symbol, L, couleurSuivante(c)))}
+                              aria-label={`Couleur de la zone ${px(L, p.symbol)} : ${NOMS[c]}. Toucher pour ${NOMS[couleurSuivante(c)]}.`}
+                              style={{ width: 26, height: 20, flexShrink: 0, padding: 0, border: "none", background: "transparent", cursor: pending ? "default" : "pointer", display: "flex", alignItems: "center" }}
+                            >
+                              <span style={{ width: "100%", height: 3, background: TEINTES[c] }} />
+                            </button>
+                            <span style={{ minWidth: 0 }}>
+                              <span style={{ fontSize: 13, fontWeight: 700, color: ecartee ? DIM : enAttente ? ORANGE : proche ? couleur : TXT, textDecoration: ecartee ? "line-through" : undefined }}>
+                                {px(L, p.symbol)}
+                              </span>
+                              {note && <span style={{ display: "block", color: couleur, fontSize: 10.5, marginTop: 1, lineHeight: 1.4 }}>{note}</span>}
+                            </span>
                           </div>
                         </div>
                       );
