@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState, useSyncExternalStore, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { accentColor, lossColor, winColor } from "@/lib/theme";
 import { fmtPrice } from "@/lib/databento/format";
 import { chicago, chicagoInstant } from "@/lib/databento/clock";
@@ -361,6 +362,28 @@ export default function TradingPlan({
       clearInterval(id);
     };
   }, []);
+
+  /*
+    L'état du serveur, relu sur le même rythme que les prix.
+
+    Sans ça la page avait l'air vivante en étant périmée : les prix se
+    rafraîchissaient toutes les 60 s et les distances se recalculaient, mais
+    les ORDRES, les zones consommées et les ouvertures restaient ceux du rendu
+    initial. Une page ouverte depuis le matin montrait donc une paire comme
+    jouable alors que son trade était enregistré depuis des heures — c'est ce
+    qui est arrivé sur ZW le 02.12.2026.
+
+    `router.refresh()` rejoue le composant serveur sans recharger la page :
+    les saisies en cours et le défilement sont conservés. Rien n'est demandé
+    pendant qu'une action est en vol, elle rafraîchira elle-même en finissant.
+  */
+  const router = useRouter();
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (!document.hidden) router.refresh();
+    }, 60000);
+    return () => clearInterval(id);
+  }, [router]);
 
   // ---- Orders ----
   const closedToday = orders.filter((o) => o.status === "closed" && o.day === day);
