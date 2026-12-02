@@ -859,6 +859,19 @@ export default function TradingPlan({
    * LIVE : c'est la même source, lue au même moment.
    */
   const etatZone = (p: PairPlan, L: number) => {
+    /*
+      La paire a-t-elle déjà tradé aujourd'hui ? Un trade par jour et par
+      paire : alors AUCUNE de ses zones n'est jouable, et le dire passe avant
+      tout le reste.
+
+      Ça manquait, et c'était une incohérence avec LIVE, qui range la paire
+      dans les dormantes dès qu'elle a tradé : PAIRES continuait d'afficher
+      « à 4 ticks de la zone · ordre imminent » en vert sur une paire finie
+      pour la journée — elle invitait à un ordre que le plan refuse.
+    */
+    const aTrade = orders.some((o) => o.day === day && o.symbol === p.symbol && (o.status === "filled" || o.status === "closed"));
+    if (aTrade) return { ecartee: false, enAttente: false, proche: false, couleur: DIM, note: "la paire a déjà tradé aujourd'hui" as string | null };
+
     const ecartee = ecarteeParLOuverture(ouvertures[p.symbol], L, p.tick);
     const usee = touchees[p.symbol]?.[String(L)];
     const enAttente = !ecartee && consommee(usee?.ecart);
