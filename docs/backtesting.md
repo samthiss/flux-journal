@@ -87,7 +87,7 @@ vérifier ce qui précède, ou ce que les fenêtres d'ordres imposent déjà.
 | 6B | 1,3189 · **1,3262** · 1,3335 · 1,3430 · 1,3478 · 1,3652 · 1,3862 | 25 | 18 | 75 | 2h–8h seulement | 312 $ |
 | 6E | 1,1202 · 1,13015 · 1,1398 · 1,1505 · 1,1597 · 1,16595 · 1,1683 · 1,1757 | 25 | 30 | 80 | 2h–14h | 312 $ |
 | 6N | **0,54915** · **0,55355** · 0,55965 · 0,56495 · 0,5700 · 0,57165 · 0,57795 · 0,5930 · 0,59885 | 25 | 20 | 130 | 3h–7h, 9h–14h | 250 $ |
-| 6C | 0,7078 · 0,70965 · 0,71235 · 0,71705 · 0,7196 · 0,7269 · 0,72975 | 25 | 20 | 55 | 2h–14h | 250 $ |
+| 6C | **0,70165** · 0,7078 · 0,70965 · 0,71235 · 0,71705 · 0,7196 · 0,7269 · 0,72975 | 25 | 20 | 55 | 2h–14h | 250 $ |
 | ZN | 104'065 · 104'245 · 105'275 · 106'15 · 107'14 · 108'01 · 108'265 · 109'315 · 111'14 · 112'025 | 12 | 5 | 30 | 2h–14h | 375 $ |
 | ZS | 1154,25 · 1199,00 · 1229,50 · **1238,75** · 1294,75 · 1329,75 | 12 | 10 | 45 | 8h–14h seulement | 300 $ |
 | ZW | 505,25 · 575,00 · 606,50 · 634,50 · 680,25 · 710,50 | 15 | 5 | 40 | 2h–8h, 9h–14h | 375 $ |
@@ -138,17 +138,17 @@ Le backtest porte sur un an de données Databento, de novembre 2025 à novembre 
 | 6E | 94 | 71 % | 1 271 | 1 221 | 1 113 |
 | 6B | 60 | 80 % | 768 | 739 | 588 |
 | 6N | 49 | 86 % | 637 | 610 | 365 |
-| 6C | 55 | 76 % | 461 | 432 | 390 |
+| 6C | 58 | 76 % | 495 | 464 | 390 |
 | ZW | 39 | 92 % | 383 | 357 | 450 |
 | ZS | 36 | 69 % | 440 | 415 | 688 |
 | ZN | 30 | 83 % | 303 | 296 | 313 |
 
 **Sur un compte entier** (toutes les paires ensemble, avec la limite de 500 $ par jour et celle de 5 contrats) :
 
-- environ **4 015 $/mois** net de commissions (3 262 au 23.11 avec 8 paires ; la hausse vient de 6E, +650, dont il faut retirer les 150 que rapportait 6J, puis +62 avec ZS 1238,75 et +75 avec 6B 1,3262 le 01.12) ;
-- 363 trades par an, soit environ 7 par semaine ;
+- environ **4 036 $/mois** net de commissions (3 262 au 23.11 avec 8 paires ; la hausse vient de 6E, +650, dont il faut retirer les 150 que rapportait 6J, puis +62 avec ZS 1238,75 et +75 avec 6B 1,3262 le 01.12, et +21 avec 6C 0,70165 le 02.12) ;
+- 366 trades par an, soit environ 7 par semaine ;
 - drawdown d'environ **824 $**, pour une limite de 2 000 $ ;
-- pire journée : −408 $ ;
+- pire journée : **−638 $**, et 2 journées sous la limite de 500 $ — venues de 6B 1,3262 (voir §5) ;
 - environ 79 % de trades gagnants.
 
 La somme des drawdowns des 7 paires fait 3 905 $, le carnet n'en tire que 640 — **un sixième**. Les paires ne souffrent pas les mêmes jours. C'est pourquoi un plafond par paire n'a aucun sens et a été retiré le 26.11 : ce qui compte est le drawdown de l'ensemble, que le script calcule maintenant à la fin de chaque analyse.
@@ -214,6 +214,15 @@ On ne refait pas ces tests sans raison nouvelle.
   **Les deux ajoutées quand même le 02.12.2026**, à la demande du trader :
   le carnet ne bouge pas d'un dollar (6N 49 trades, 637 $/mois, DD 365 $,
   même configuration), elles sont là pour le jour où le prix y redescend.
+- **6C 0,70165, ajoutée le 02.12** : 3 trades, 2 gagnants, +405 $ sur
+  l'année (14.10 +29,5 tk, 12.11 +13 tk, 13.11 −2 tk), **+34 $/mois sur 6C**
+  — 461 → 495 brut, 55 → 58 trades — et **pas un dollar de drawdown en plus**
+  (390 $ avant comme après). Sur le carnet entier, +21 : trois dollars de
+  moins que sur la paire seule, parce qu'un de ses jours est déjà pris
+  ailleurs. **La réserve** : ses trois trades tombent tous dans les quatre
+  dernières semaines des données, qui s'arrêtent au 13.11. Le dossier de la
+  ligne tient en un mois ; c'est son drawdown nul, pas son historique, qui la
+  fait garder.
 - **ZS 1238,75, ajoutée le 01.12** : +62 $/mois sur le carnet, 3 trades
   (22.07, 21.10, 30.10), et **pas un dollar de drawdown en plus** — 450 $
   avant comme après. Elle est à 37 ticks de 1229,50, donc au-delà du

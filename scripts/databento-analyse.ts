@@ -155,7 +155,7 @@ const PAIRS: Record<string, { source: string; levels: number[]; excludeHours: nu
   // Added 2026-11-14: levels where the year turned, the ones broken or
   // untouched since May left out. Set for the win rate: TP1 20 wins four
   // trades in five, where 30 wins a little less for 30 a month more.
-  "6C": { source: "GLBX-20261114-XT3UQKQJN8", levels: [0.7078, 0.70965, 0.71235, 0.71705, 0.7196, 0.7269, 0.72975], excludeHours: [], tp1s: FX_TP1, pick: { sl: 25, tp1: 20, tp2: 55 } },
+  "6C": { source: "GLBX-20261114-XT3UQKQJN8", levels: [0.70165, 0.7078, 0.70965, 0.71235, 0.71705, 0.7196, 0.7269, 0.72975], excludeHours: [], tp1s: FX_TP1, pick: { sl: 25, tp1: 20, tp2: 55 } },
   // Added 2026-11-14: the 10-year note, calm (5–10 ticks an hour) and tied to
   // none of the other pairs. Levels where the year turned, the three losing
   // ones left out; TP1 5 on a 12-tick stop wins nearly nine trades in ten.
