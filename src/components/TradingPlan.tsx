@@ -1032,21 +1032,16 @@ export default function TradingPlan({
   };
 
   /**
-   * Où est le prix par rapport à cet ordre : la ligne « PRIX · à N ticks » du
-   * template. Seulement là où ça sert — un ordre à confirmer ou posé — et
-   * jamais sur une cotation périmée, qui ferait croire à une distance qui
-   * n'existe plus.
+   * À combien de ticks le prix est de cet ordre : le « à N tk » de la rangée,
+   * et de quoi remplir sa jauge. Seulement là où ça sert — un ordre à
+   * confirmer ou posé — et jamais sur une cotation périmée, qui ferait croire
+   * à une distance qui n'existe plus.
    */
   const distanceOrdre = (o: PlanOrderRow) => {
     const p = pairOf(o.symbol);
     const q = quotes[o.symbol];
     if (!p || !q || q.perimee) return null;
-    const ticks = Math.abs(Math.round((o.entry - q.price) / p.tick));
-    return {
-      ticks,
-      texte: `${px(q.price, o.symbol)} · à ${ticks} ticks de ton entrée · il y a ${depuis(q.age)}`,
-      couleur: ticks <= p.sl ? GAIN : "#A8A8A8",
-    };
+    return { ticks: Math.abs(Math.round((o.entry - q.price) / p.tick)) };
   };
 
   /**
@@ -1267,28 +1262,18 @@ export default function TradingPlan({
               {!d && pnlTk === null && <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 700, padding: "1px 6px", ...v.badge[1] }}>{v.badge[0]}</span>}
             </span>
 
-            {/* Les prix du plan : en ticks quand la position est tenue, parce
-                qu'une position se surveille en distance et non en prix. */}
-            {tenu && p ? (
+            {/* Une position tenue se surveille en distance, pas en prix : SL et
+                TP1 en ticks. Un ordre qui attend ne dit rien de tout ça — ses
+                prix sont dans le bracket que le bot pose, le trait plus bas
+                porte la zone et l'en-tête porte déjà sa distance. */}
+            {tenu &&
+              p &&
               sous(
                 <>
                   <span style={{ color: LOSS }}>SL à {p.sl} tk</span> · <span style={{ color: GAIN }}>TP1 à {Math.round(Math.abs(o.tp1 - o.entry) / p.tick)} tk</span>
                   {v.info ? ` · ${v.info}` : ""}
                 </>
-              )
-            ) : (
-              sous(
-                <>
-                  <span style={{ color: LOSS }}>SL {px(o.sl, o.symbol)}</span> ·{" "}
-                  <span style={{ color: GAIN }}>
-                    TP1 {px(o.tp1, o.symbol)}
-                    {o.tp2 !== null ? ` · TP2 ${px(o.tp2, o.symbol)}` : ""}
-                  </span>
-                </>
-              )
-            )}
-
-            {attend && sous(<>zone {px(o.level, o.symbol)}{d ? ` · ${d.texte}` : ""}</>)}
+              )}
 
             {tenu && v.exit && sous(
               <>
