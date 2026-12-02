@@ -1486,24 +1486,13 @@ export default function TradingPlan({
                         <span style={{ textAlign: "right", color: DIM }}>{p.levels.length}</span>
                       </button>
                       {/*
-                        La distance au marché n'est plus écrite ici : LIVE la
-                        donne, et la tient à jour. Deux endroits qui affichent
-                        le même chiffre, un seul rafraîchi, et c'est l'autre
-                        qu'on finit par croire.
+                        Ni la distance au marché, ni le bouton qui en découlait.
+                        LIVE donne les deux, et les tient à jour ; PAIRES est le
+                        plan, qu'on lit. Deux endroits qui affichent le même
+                        chiffre, un seul rafraîchi, et c'est l'autre qu'on finit
+                        par croire — et deux endroits qui posent un ordre, c'est
+                        deux jeux de règles à garder d'accord.
                       */}
-                      {(() => {
-                        const m = marcheView(p);
-                        if (!m?.poser) return null;
-                        return (
-                          <div style={{ padding: "0 10px 5px 58px", fontSize: 11, color: m.couleur, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                            {m.poser && (
-                              <button type="button" disabled={pending} onClick={() => act(() => addPlanOrder(day, p.symbol, m.poser!.niveau, m.poser!.side))} style={{ ...btn(m.poser.side === "Long" ? BUY : SELL, true), fontSize: 10.5, padding: "2px 8px" }}>
-                                {m.poser.libelle}
-                              </button>
-                            )}
-                          </div>
-                        );
-                      })()}
                       {on && (
                         <div style={{ padding: "2px 10px 10px 50px" }}>
                           <div style={{ display: "grid", gridTemplateColumns: "84px minmax(0, 1fr) 12px minmax(0, 1fr)", gap: 8, padding: "5px 0", color: DIM, fontSize: 10.5, borderBottom: "1px solid #2E2E2E" }}>
@@ -1843,24 +1832,8 @@ export default function TradingPlan({
                     </span>
                   </div>
                   <div style={{ fontSize: 11, color: "#A8A8A8", marginTop: 4 }}>{w.length ? `${w.map(([a, b]) => `${ctClock(a)}–${ctClock(b)}`).join(" · ")} CT` : "aucune fenêtre"}</div>
-                  {(() => {
-                    const m = marcheView(p);
-                    return m && m.poser ? <div style={{ fontSize: 11, color: m.couleur, marginTop: 3 }}>{m.poser.libelle}</div> : null;
-                  })()}
+                  {/* Rien sur le marché ici non plus : PAIRES se lit, LIVE agit. */}
                 </button>
-                {(() => {
-                  // Hors du bouton qui déplie la paire : un bouton dans un bouton
-                  // n'est pas du HTML valide, et le clic partirait au mauvais.
-                  const m = marcheView(p);
-                  if (!m?.poser) return null;
-                  return (
-                    <div style={{ padding: "0 12px 10px" }}>
-                      <button type="button" disabled={pending} onClick={() => act(() => addPlanOrder(day, p.symbol, m.poser!.niveau, m.poser!.side))} style={{ ...btn(m.poser.side === "Long" ? BUY : SELL, true), fontSize: 13, padding: "9px 14px", width: "100%" }}>
-                        {m.poser.libelle}
-                      </button>
-                    </div>
-                  );
-                })()}
                 {on && (
                   <div style={{ padding: "0 12px 12px", display: "flex", flexDirection: "column", gap: 8 }}>
                     {p.levels.map((L) => {
