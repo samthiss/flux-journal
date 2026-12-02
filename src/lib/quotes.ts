@@ -88,6 +88,35 @@ export async function releverCotations(symbols: string[]): Promise<void> {
   }
 }
 
+/**
+ * Un relevé déclenché par la page, quand ce qu'elle a à montrer est vieux.
+ *
+ * Le passage des rappels ne relève que pendant les heures d'ordres et une
+ * heure autour : c'est ce qu'il faut pour notifier, et ça évite d'interroger
+ * une source gratuite toute la nuit pour personne. Mais le trader ouvre sa
+ * page avant, et le marché a rouvert à 17h Chicago. Il voyait alors « prix
+ * figé » partout, pour la seule raison que rien n'avait redemandé le prix
+ * depuis 16h la veille.
+ *
+ * Donc : interroger quand quelqu'un regarde. Un seul relevé à la fois, même si
+ * deux pages sont ouvertes, et seulement si le dernier a plus de cinq minutes
+ * — le même rythme que les rappels. Page fermée, ça ne coûte rien.
+ */
+let enCours: Promise<void> | null = null;
+
+export async function rafraichirSiVieux(symbols: string[], minutes = 5): Promise<void> {
+  if (!symbols.length) return;
+  if (enCours) return enCours;
+  const connues = await prisma.marketQuote.findMany({ where: { symbol: { in: symbols } } });
+  const manque = connues.length < symbols.length;
+  const vieux = connues.some((q) => Date.now() - q.fetchedAt.getTime() > minutes * 60000);
+  if (!manque && !vieux) return;
+  enCours = releverCotations(symbols).finally(() => {
+    enCours = null;
+  });
+  return enCours;
+}
+
 /** Les cotations connues, les lignes sans prix écartées. */
 export async function cotations(): Promise<Cotation[]> {
   return (await prisma.marketQuote.findMany()).filter((q) => q.price > 0);
