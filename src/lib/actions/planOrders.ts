@@ -112,9 +112,20 @@ export async function fillPlanOrder(id: string, filledAt: string, lots?: number)
     que de ne rien calculer, donc le chiffre se corrige au remplissage.
   */
   const taille = lots !== undefined && Number.isFinite(lots) && lots > 0 ? Math.min(lots, MAX_CONTRATS) : undefined;
+  /*
+    Un ordre annulé peut être rempli : annulé ici, tradé dans VolFix. La raison
+    de l'annulation s'efface, sinon la ligne porterait deux états
+    contradictoires ; l'histoire reste dans les Événements du jour.
+  */
+  const avant = await prisma.planOrder.findUniqueOrThrow({ where: { id } });
   const o = await prisma.planOrder.update({
     where: { id },
-    data: { status: "filled", filledAt: t, ...(taille !== undefined ? { lots: taille } : {}) },
+    data: {
+      status: "filled",
+      filledAt: t,
+      ...(avant.status === "cancelled" ? { cancelReason: null } : {}),
+      ...(taille !== undefined ? { lots: taille } : {}),
+    },
   });
   const hhmm = t.toLocaleTimeString("fr-FR", { timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit" });
   const raison = `Annulé : ${o.symbol} rempli à ${hhmm} Berlin (un trade par jour et par paire).`;
@@ -127,7 +138,15 @@ export async function fillPlanOrder(id: string, filledAt: string, lots?: number)
     data: { status: "cancelled", cancelReason: raison },
   });
   await aRetirerAlaMain(posesParLeBot, `${o.symbol} a été rempli à ${hhmm} Berlin.`);
-  await noterEvenement({ day: o.day, symbol: o.symbol, kind: "remplissage", message: `Rempli à ${hhmm} Berlin. Sortie au plus tard 4 h après, et jamais après 16h Chicago.` });
+  await noterEvenement({
+    day: o.day,
+    symbol: o.symbol,
+    kind: "remplissage",
+    message:
+      (avant.status === "cancelled" ? `Ordre annulé rempli quand même, à ${hhmm} Berlin. ` : `Rempli à ${hhmm} Berlin. `) +
+      "Sortie au plus tard 4 h après, et jamais après 16h Chicago.",
+    ...(avant.status === "cancelled" ? { warn: `Il avait été annulé : ${avant.cancelReason ?? "sans raison notée"}` } : {}),
+  });
   if (posesParLeBot.length)
     await noterEvenement({
       day: o.day,

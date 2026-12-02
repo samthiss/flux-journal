@@ -1471,8 +1471,25 @@ export default function TradingPlan({
                 </button>
               </span>
             )}
-            {st === "cancelled" && (
-              <span style={{ display: "flex", gap: 6, marginTop: 8 }}>
+            {st === "cancelled" && filling !== o.id && (
+              <span style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
+                {/*
+                  Un ordre annulé qui a quand même été rempli : annulé ici,
+                  tradé dans VolFix. Sans ce chemin le journal ne pouvait plus
+                  rien apprendre du trade — la paire restait ouverte pour la
+                  journée, la sortie à 4 h n'était pas surveillée et le
+                  résultat n'allait pas dans les Trades. C'est arrivé sur ZW le
+                  02.12.2026, et il n'y avait aucun bouton pour le dire.
+                */}
+                <button
+                  type="button"
+                  disabled={pending}
+                  title="Tu l'as annulé ici, mais il a été rempli dans VolFix : donne l'heure et le journal reprend la main."
+                  onClick={() => setFilling(o.id)}
+                  style={{ ...btn(ORANGE, true), fontSize: 11.5, padding: "5px 12px" }}
+                >
+                  REMPLI QUAND MÊME
+                </button>
                 <button type="button" disabled={pending} onClick={() => act(() => removePlanOrder(o.id))} style={{ ...btn("#999"), fontSize: 11.5, padding: "5px 12px" }}>
                   RETIRER
                 </button>
@@ -1483,7 +1500,7 @@ export default function TradingPlan({
         </div>
 
         {/* Sous la rangée : les deux saisies que le gabarit ne montre pas. */}
-        {st === "pending" && filling === o.id && (
+        {(st === "pending" || st === "cancelled") && filling === o.id && (
           <div style={{ padding: 10, background: "#0D0D0D", borderBottom: "1px solid #141414" }}>
             <div style={{ fontSize: 11, color: ORANGE, fontWeight: 700, marginBottom: 8 }}>À QUELLE HEURE, ET COMBIEN DE LOTS ?</div>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
