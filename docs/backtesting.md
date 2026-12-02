@@ -135,12 +135,12 @@ Le backtest porte sur un an de données Databento, de novembre 2025 à novembre 
 
 | Paire | Trades par an | Gagnants | $/mois brut | $/mois net de commissions | DD de la paire |
 |---|---|---|---|---|---|
-| 6E | 94 | 71 % | 1 271 | 1 221 | 1 113 |
-| 6B | 60 | 80 % | 768 | 739 | 588 |
+| 6E | 94 | 72 % | 1 271 | 1 221 | 1 113 |
+| 6B | 60 | 80 % | 739 | 707 | 588 |
 | 6N | 49 | 86 % | 637 | 610 | 365 |
 | 6C | 58 | 76 % | 495 | 464 | 390 |
 | ZW | 39 | 92 % | 383 | 357 | 450 |
-| ZS | 36 | 69 % | 440 | 415 | 688 |
+| ZS | 36 | 69 % | 415 | 390 | 688 |
 | ZN | 30 | 83 % | 303 | 296 | 313 |
 
 **Sur un compte entier** (toutes les paires ensemble, avec la limite de 500 $ par jour et celle de 5 contrats) :
