@@ -56,6 +56,14 @@ export type OrdreBot = {
   tp1: number;
   tp2: number | null;
   level: number;
+  /**
+   * Les contrats à poser. 2 la plupart du temps, la taille de toujours ; plus
+   * quand l'ordre a été posé alors que rien n'était ouvert ni en attente
+   * (voir `planSize`). **Le script doit le lire** : poser 2 lots sur un ordre
+   * qui en demande 3 ou 4 fait un trade d'un tiers de la taille prévue, sans
+   * que rien ne le signale.
+   */
+  lots: number;
   /** Le jour de séance de Chicago, YYYY-MM-DD. */
   day: string;
   /** Depuis quand l'ordre attend, en ISO. */
@@ -82,6 +90,7 @@ const vue = (o: {
   day: string;
   createdAt: Date;
   lineColor: string | null;
+  lots: number;
 }): OrdreBot => ({
   id: o.id,
   symbol: o.symbol,
@@ -91,6 +100,7 @@ const vue = (o: {
   tp1: o.tp1,
   tp2: o.tp2,
   level: o.level,
+  lots: o.lots,
   day: o.day,
   createdAt: o.createdAt.toISOString(),
   couleur: o.lineColor,

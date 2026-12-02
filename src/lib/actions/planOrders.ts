@@ -12,6 +12,7 @@ import { pushPrefs } from "@/lib/planData";
 import { noterEvenement } from "@/lib/planEvents";
 import { COULEURS, couleurDuNiveau } from "@/lib/lineColors";
 import { modeBot } from "@/lib/botMode";
+import { MAX_CONTRATS, lotsPour } from "@/lib/planSize";
 
 const done = () => revalidatePath("/trading-plan");
 
@@ -83,7 +84,13 @@ export async function addPlanOrder(day: string, symbol: string, level: number, s
   if (already) return;
   const px = orderPrices(p, level)[side === "Long" ? "buy" : "sell"];
   const lineColor = couleurDuNiveau(p.levels, level, (await couleursDesNiveaux())[symbol]);
-  const cree = await prisma.planOrder.create({ data: { day, symbol, side, level, entry: px.entry, sl: px.sl, tp1: px.tp1, tp2: px.tp2, lineColor } });
+  // La même règle de taille que la pose automatique : voir src/lib/planSize.ts.
+  const duJour = await prisma.planOrder.findMany({ where: { day } });
+  const contratsOuverts = duJour.filter((o) => o.status === "filled" && !o.closedAt).reduce((a, o) => a + o.lots, 0);
+  const ordresAilleurs = duJour.some((o) => o.symbol !== symbol && (o.status === "pending" || o.status === "proposed"));
+  const lots = lotsPour(p, contratsOuverts, ordresAilleurs);
+  if (lots <= 0) throw new Error("Plus de contrats disponibles : 5 au maximum chez la firme.");
+  const cree = await prisma.planOrder.create({ data: { day, symbol, side, level, entry: px.entry, sl: px.sl, tp1: px.tp1, tp2: px.tp2, lineColor, lots } });
   await noterEvenement({ day, symbol, kind: "pose", message: `Ordre posé à la main : ${dit(cree, p.tick)}.` });
   done();
 }
@@ -92,11 +99,23 @@ export async function addPlanOrder(day: string, symbol: string, level: number, s
  * Filled: the four hours start. The pair's other orders still posed are
  * cancelled — one trade a day and a pair.
  */
-export async function fillPlanOrder(id: string, filledAt: string) {
+export async function fillPlanOrder(id: string, filledAt: string, lots?: number) {
   await exigeProprietaire();
   const t = new Date(filledAt);
   if (Number.isNaN(t.getTime())) throw new Error("Heure invalide.");
-  const o = await prisma.planOrder.update({ where: { id }, data: { status: "filled", filledAt: t } });
+  /*
+    La taille réellement remplie, corrigeable ici.
+
+    Le journal la décide à la pose, mais c'est le template VolFix qui exécute :
+    tant que le bot ne lit pas le champ du signal, il posera sa taille à lui.
+    Enregistrer un résultat pour une taille qui n'a pas été tradée serait pire
+    que de ne rien calculer, donc le chiffre se corrige au remplissage.
+  */
+  const taille = lots !== undefined && Number.isFinite(lots) && lots > 0 ? Math.min(lots, MAX_CONTRATS) : undefined;
+  const o = await prisma.planOrder.update({
+    where: { id },
+    data: { status: "filled", filledAt: t, ...(taille !== undefined ? { lots: taille } : {}) },
+  });
   const hhmm = t.toLocaleTimeString("fr-FR", { timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit" });
   const raison = `Annulé : ${o.symbol} rempli à ${hhmm} Berlin (un trade par jour et par paire).`;
   // Relevés avant la bascule : ceux que le bot avait posés sont à retirer à la main.
@@ -236,7 +255,9 @@ export async function closePlanOrder(id: string, outcome: Outcome, extra: number
   if (o.status !== "filled" || !o.filledAt) throw new Error("Ordre pas rempli.");
   const p = (await loadPairPlans(ownerId)).find((x) => x.symbol === o.symbol);
   if (!p) throw new Error("Paire inconnue.");
-  const pnl = Math.round(pnlOf(p, outcome, Number(extra) || 0) * 100) / 100;
+  // Les lots de CET ordre, pas ceux du plan : depuis le 02.12.2026 un ordre
+  // posé alors que rien n'était ouvert prend plus que 2 lots.
+  const pnl = Math.round(pnlOf(p, outcome, Number(extra) || 0, o.lots) * 100) / 100;
   const dir = o.side === "Long" ? 1 : -1;
   const now = new Date();
   // The journal keeps the trader's own date and hour: Berlin's, at the fill.
@@ -249,10 +270,10 @@ export async function closePlanOrder(id: string, outcome: Outcome, extra: number
       time,
       symbol: o.symbol,
       side: o.side,
-      size: p.lots,
+      size: o.lots,
       pnl,
-      risk: p.sl * p.tickValue * p.lots,
-      rr: Number((pnl / (p.sl * p.tickValue * p.lots)).toFixed(2)),
+      risk: p.sl * p.tickValue * o.lots,
+      rr: Number((pnl / (p.sl * p.tickValue * o.lots)).toFixed(2)),
       tpReached: outcome === "TP2" ? 2 : outcome === "SL" ? null : 1,
       setup: "Backtest reverse",
       strategy: YEARLY_LEVELS,

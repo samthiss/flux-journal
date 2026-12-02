@@ -945,6 +945,13 @@ model PlanOrder {
   tp1          Float
   tp2          Float?
   status       String    @default("pending")
+  /**
+   * Les contrats de cet ordre. 2 par défaut, la taille de toujours ; plus
+   * quand l'ordre est posé alors que rien d'autre n'est ouvert ni en attente
+   * (voir src/lib/planSize.ts). Gardé sur la ligne parce que le bracket part
+   * avec cette taille : la recalculer plus tard donnerait un autre chiffre.
+   */
+  lots         Float     @default(2)
   filledAt     DateTime?
   closedAt     DateTime?
   /** SL, TP1, TRAIL, TP2 or TIME, the journal's outcomes. */

@@ -33,6 +33,7 @@ import {
 } from "@/lib/tradingPlan";
 import { TEINTES, NOMS, couleurDuNiveau, couleurSuivante, type Choisies, type Couleur } from "@/lib/lineColors";
 import { ETIQUETTES_BOT, MODES_BOT, botActif, poseSeul, type ModeBot } from "@/lib/botMode";
+import { LOTS_BASE, MAX_CONTRATS } from "@/lib/planSize";
 import { setLevelColor, confirmPlanOrder, refusePlanOrder, addPlanOrder, closePlanOrder, fillPlanOrder, markPlanOrderPulled, removePlanOrder, resendPlanOrder, setPushPrefs, unfillPlanOrder } from "@/lib/actions/planOrders";
 import { addPushDevice, pushPublicKey, removePushDevice, sendTestPush } from "@/lib/actions/reminders";
 
@@ -58,6 +59,8 @@ export type PlanOrderRow = {
   tp1: number;
   tp2: number | null;
   status: string;
+  /** Les contrats de cet ordre : 2 d'habitude, plus quand la place était libre. */
+  lots: number;
   filledAt: string | null;
   outcome: string | null;
   pnl: number | null;
@@ -305,9 +308,9 @@ export default function TradingPlan({
    * est demandée ensuite.
    */
   const [filling, setFilling] = useState<string | null>(null);
-  const [drafts, setDrafts] = useState<Record<string, { time?: string; trail?: string; other?: string }>>({});
+  const [drafts, setDrafts] = useState<Record<string, { time?: string; trail?: string; other?: string; lots?: string }>>({});
   const draft = (id: string) => drafts[id] ?? {};
-  const setDraft = (id: string, patch: { time?: string; trail?: string; other?: string }) => setDrafts((d) => ({ ...d, [id]: { ...d[id], ...patch } }));
+  const setDraft = (id: string, patch: { time?: string; trail?: string; other?: string; lots?: string }) => setDrafts((d) => ({ ...d, [id]: { ...d[id], ...patch } }));
 
   const { y, m, d } = parseDay(day);
   const blocking: Blocking[] = useMemo(
@@ -1278,6 +1281,16 @@ export default function TradingPlan({
                 </span>
               )}
               {!d && pnlTk === null && <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 700, padding: "1px 6px", ...v.badge[1] }}>{v.badge[0]}</span>}
+              {/* La taille, seulement quand elle sort de l'ordinaire : 2 lots
+                  est le cas de toujours et n'a pas à être lu. */}
+              {o.lots !== LOTS_BASE && (
+                <span
+                  title="Posé alors que rien n'était ouvert ni en attente : la place des 5 contrats était libre."
+                  style={{ marginLeft: 8, fontSize: 11, fontWeight: 700, padding: "1px 6px", background: ORANGE, color: "#000" }}
+                >
+                  {o.lots} LOTS
+                </span>
+              )}
             </span>
 
             {/* Une position tenue se surveille en distance, pas en prix : SL et
@@ -1419,7 +1432,7 @@ export default function TradingPlan({
         {/* Sous la rangée : les deux saisies que le gabarit ne montre pas. */}
         {st === "pending" && filling === o.id && (
           <div style={{ padding: 10, background: "#0D0D0D", borderBottom: "1px solid #141414" }}>
-            <div style={{ fontSize: 11, color: ORANGE, fontWeight: 700, marginBottom: 8 }}>À QUELLE HEURE ?</div>
+            <div style={{ fontSize: 11, color: ORANGE, fontWeight: 700, marginBottom: 8 }}>À QUELLE HEURE, ET COMBIEN DE LOTS ?</div>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <input
                 type="time"
@@ -1427,6 +1440,21 @@ export default function TradingPlan({
                 value={draft(o.id).time ?? ""}
                 onChange={(e) => setDraft(o.id, { time: e.target.value })}
                 style={{ ...input, flex: 1, fontSize: 14, padding: 8 }}
+              />
+              {/* Le journal décide la taille à la pose, mais c'est le template
+                  VolFix qui exécute : tant que le bot ne lit pas le champ du
+                  signal, il pose la sienne. Corrigée ici, le résultat
+                  enregistré reste celui du trade réel. */}
+              <input
+                type="number"
+                min={1}
+                max={MAX_CONTRATS}
+                step={1}
+                aria-label="Lots réellement remplis"
+                placeholder={String(o.lots)}
+                value={draft(o.id).lots ?? ""}
+                onChange={(e) => setDraft(o.id, { lots: e.target.value })}
+                style={{ ...input, width: 64, fontSize: 14, padding: 8 }}
               />
               <button
                 type="button"
@@ -1534,7 +1562,10 @@ export default function TradingPlan({
     // L'horloge de la page plutôt que Date.now() : elle bat à la minute, c'est
     // la précision d'une heure de remplissage, et elle reste pure au rendu.
     const t = draft(o.id).time ? berlinToday(draft(o.id).time!, now) : now;
-    act(() => fillPlanOrder(o.id, new Date(t).toISOString()));
+    // La taille réellement remplie : le journal la décide à la pose, mais c'est
+    // le template VolFix qui exécute. Corrigée ici, elle reste vraie.
+    const lots = Number(draft(o.id).lots);
+    act(() => fillPlanOrder(o.id, new Date(t).toISOString(), Number.isFinite(lots) && lots > 0 ? lots : undefined));
   };
   const deviceControls = (
     <>

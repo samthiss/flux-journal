@@ -167,15 +167,19 @@ export const OUTCOME_TEXT: Record<Outcome, string> = {
 };
 
 /**
- * What a trade made at the plan's size, in dollars: half the lots out at TP1,
- * the other half on the runner. `extra` is the runner's ticks on a trail, or
- * the dollars typed for an exit the plan cannot price.
+ * What a trade made, in dollars: half the lots out at TP1, the other half on
+ * the runner. `extra` is the runner's ticks on a trail, or the dollars typed
+ * for an exit the plan cannot price.
+ *
+ * `lots` vaut la taille du plan quand on ne la donne pas — le tableau des
+ * résultats de la page s'en sert ainsi. Un ordre réel passe la sienne : depuis
+ * le 02.12.2026 elle n'est plus toujours de 2 (voir `planSize`).
  */
-export function pnlOf(p: PairPlan, outcome: Outcome, extra = 0) {
-  const half = (p.lots / 2) * p.tickValue;
+export function pnlOf(p: PairPlan, outcome: Outcome, extra = 0, lots = p.lots) {
+  const half = (lots / 2) * p.tickValue;
   switch (outcome) {
     case "SL":
-      return -p.sl * p.tickValue * p.lots;
+      return -p.sl * p.tickValue * lots;
     // Toute la position sortie à l'entrée : rien, aux commissions près.
     case "BE":
       return 0;

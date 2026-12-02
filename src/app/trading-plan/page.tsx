@@ -89,6 +89,7 @@ export default async function TradingPlanPage() {
         day: o.day,
         symbol: o.symbol,
         side: o.side,
+        lots: o.lots,
         level: o.level,
         entry: o.entry,
         sl: o.sl,

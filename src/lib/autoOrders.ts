@@ -32,6 +32,7 @@ import { ageMin, cotations, ligneLaPlusProche } from "@/lib/quotes";
 import { BLACKOUT_MS, COTATION_MAX_MIN, MARGE_TICKS, RESTE_MIN, afterMs, blocksFor, consommee, ecarteeParLOuverture, orderPrices, orderWindows, type Blocking, type PairPlan } from "@/lib/tradingPlan";
 import { fmtPrice } from "@/lib/databento/format";
 import { noterEvenement } from "@/lib/planEvents";
+import { lotsPour } from "@/lib/planSize";
 import { couleurDuNiveau, NOMS } from "@/lib/lineColors";
 import { couleursDesNiveaux } from "@/lib/planData";
 import { ouvertures } from "@/lib/sessionOpen";
@@ -109,8 +110,25 @@ export async function posesAutomatiques(now: number, plans: PairPlan[], blocking
     // part dans les vingt secondes, et un trait qu'on découvrirait à ce
     // moment-là serait tracé trop tard.
     const lineColor = couleurDuNiveau(p.levels, proche.niveau, (await couleursDesNiveaux())[c.symbol]);
+
+    /*
+      La taille, décidée maintenant parce que le bracket part avec elle : la
+      taille maximale que les 500 $ par trade autorisent si rien n'est ouvert
+      ni en attente ailleurs, sinon 2 lots. Voir src/lib/planSize.ts.
+
+      Les positions en cours sont les ordres remplis et pas encore clos de la
+      séance ; elles ne peuvent pas venir d'une séance précédente, le plan
+      soldant tout au bout de 4 h et jamais après 16h.
+    */
+    const ouvertes = duJour.filter((o) => o.status === "filled" && !o.closedAt);
+    const contratsOuverts = ouvertes.reduce((a, o) => a + o.lots, 0);
+    const ordresAilleurs = duJour.some((o) => o.symbol !== c.symbol && (o.status === "pending" || o.status === "proposed"));
+    const lots = lotsPour(p, contratsOuverts, ordresAilleurs);
+    // Plus la place d'une position : la firme refuserait l'ordre de toute façon.
+    if (lots <= 0) continue;
+
     const o = await prisma.planOrder.create({
-      data: { day, symbol: c.symbol, side, level: proche.niveau, entry: px.entry, sl: px.sl, tp1: px.tp1, tp2: px.tp2, status: statut, lineColor },
+      data: { day, symbol: c.symbol, side, level: proche.niveau, entry: px.entry, sl: px.sl, tp1: px.tp1, tp2: px.tp2, status: statut, lineColor, lots },
     });
     poses.push(`${c.symbol} ${side} ${fmtPrice(proche.niveau, c.symbol, p.tick)}`);
     duJour.push(o);

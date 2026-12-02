@@ -146,10 +146,11 @@ def attendre_vide(limite: float) -> bool:
     return fichier_vide()
 
 
-def send_signal_to_bot(market: str, side: str, prix: float | None = None, couleur: str | None = None) -> None:
+def send_signal_to_bot(market: str, side: str, prix: float | None = None, couleur: str | None = None,
+                       lots: float | None = None) -> None:
     """Dépose le signal que le bot VolFix surveille.
 
-    Une ligne : « 6B LONG 1.3863 MAGENTA ».
+    Une ligne : « 6B LONG 1.3863 MAGENTA 3LOTS ».
 
     La COULEUR est la consigne qui compte : le bot cherche le trait de cette
     couleur sur la chart et pose l'ordre dessus, au pixel près. Deux niveaux
@@ -162,11 +163,19 @@ def send_signal_to_bot(market: str, side: str, prix: float | None = None, couleu
 
     Le SL et les TP restent ceux de son template VolFix : le signal ne les
     porte pas.
+
+    LA TAILLE, elle, est écrite depuis le 02.12.2026 : « 3LOTS ». Le journal
+    la décide à la pose — plus que 2 lots quand rien n'est ouvert ni en
+    attente ailleurs (voir src/lib/planSize.ts). **Tant que le bot VolFix ne
+    lit pas ce champ, il posera la taille de son template**, et le journal
+    enregistrerait un résultat pour une taille qui n'a pas été tradée : c'est
+    pourquoi la taille est corrigeable au remplissage dans la page.
     """
     os.makedirs(os.path.dirname(FICHIER_SIGNAL), exist_ok=True)
     ligne = (f"{market.upper()} {side.upper()}"
              + (f" {prix!r}" if prix is not None else "")
-             + (f" {couleur.upper()}" if couleur else ""))
+             + (f" {couleur.upper()}" if couleur else "")
+             + (f" {lots:g}LOTS" if lots else ""))
     with open(FICHIER_SIGNAL, "w") as f:
         f.write(ligne)
     print(f"Signal envoyé: {ligne}")
@@ -189,7 +198,8 @@ def passer_ordre(o: dict) -> None:
     """
     if not attendre_vide(ATTENTE_AVANT):
         raise RuntimeError(f"Le signal précédent n'est pas consommé après {ATTENTE_AVANT:.0f} s — bot arrêté ou bloqué ?")
-    send_signal_to_bot(o["symbol"], "LONG" if o["side"] == "long" else "SHORT", o.get("entry"), o.get("couleur"))
+    send_signal_to_bot(o["symbol"], "LONG" if o["side"] == "long" else "SHORT", o.get("entry"), o.get("couleur"),
+                       o.get("lots"))
     if not attendre_vide(ATTENTE_APRES):
         raise RuntimeError(f"Le bot n'a pas lu le signal en {ATTENTE_APRES:.0f} s — vérifie qu'il tourne et que VolFix est ouvert")
     refus = erreur_du_bot()
