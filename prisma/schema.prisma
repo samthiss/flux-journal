@@ -1072,14 +1072,20 @@ model PushPrefs {
   approche Boolean @default(true)
 
   /**
-   * Poser l'ordre tout seul quand le prix approche d'une ligne.
+   * Jusqu'où le bot d'exécution travaille : "complete", "semi" ou "off".
    *
-   * Par défaut non : ça crée des ordres réels sans que personne ne regarde.
-   * À n'allumer qu'en connaissant le trou du bot — il ne sait pas annuler,
-   * donc un ordre posé automatiquement avant une news reste à retirer à la
-   * main dans VolFix.
+   * complete — le journal pose l'ordre tout seul quand le prix approche d'une
+   * zone, et le bot l'exécute. Des ordres réels partent sans que personne ne
+   * regarde.
+   * semi — le journal propose, et rien ne part avant un clic sur Poser ou
+   * Annuler. C'est le réglage par défaut.
+   * off — le bot ne reçoit plus rien. Le journal continue de proposer et de
+   * tenir les comptes, mais c'est le trader qui clique dans VolFix.
+   *
+   * Les valeurs sont celles de `src/lib/botMode.ts`, le seul endroit où elles
+   * sont écrites.
    */
-  autoPose Boolean @default(false)
+  botMode String @default("semi")
 }
 
 /** A reminder already sent, so a restart or a second tick does not send it twice. */

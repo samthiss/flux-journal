@@ -11,6 +11,7 @@ import { pushAll } from "@/lib/push";
 import { pushPrefs } from "@/lib/planData";
 import { noterEvenement } from "@/lib/planEvents";
 import { COULEURS, couleurDuNiveau } from "@/lib/lineColors";
+import { modeBot } from "@/lib/botMode";
 
 const done = () => revalidatePath("/trading-plan");
 
@@ -271,9 +272,11 @@ export async function closePlanOrder(id: string, outcome: Outcome, extra: number
   done();
 }
 
-export async function setPushPrefs(prefs: { exit: boolean; news: boolean; pull: boolean; bot: boolean; approche: boolean; autoPose: boolean }) {
+export async function setPushPrefs(prefs: { exit: boolean; news: boolean; pull: boolean; bot: boolean; approche: boolean; botMode: string }) {
   await exigeProprietaire();
-  const data = { exit: !!prefs.exit, news: !!prefs.news, pull: !!prefs.pull, bot: !!prefs.bot, approche: !!prefs.approche, autoPose: !!prefs.autoPose };
+  // `modeBot` plutôt que la valeur reçue : un mode inconnu vaut « semi », pas
+  // la pose automatique.
+  const data = { exit: !!prefs.exit, news: !!prefs.news, pull: !!prefs.pull, bot: !!prefs.bot, approche: !!prefs.approche, botMode: modeBot(prefs.botMode) };
   await prisma.pushPrefs.upsert({ where: { id: 1 }, create: { id: 1, ...data }, update: data });
   done();
 }

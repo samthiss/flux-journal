@@ -82,7 +82,7 @@ export default async function TradingPlanPage() {
           Object.fromEntries(Object.entries(zones).map(([L, z]) => [L, { ecart: z.awayTicks, at: z.lastTouchAt.toISOString() }])),
         ]),
       )}
-      prefs={{ exit: prefs.exit, news: prefs.news, pull: prefs.pull, bot: prefs.bot, approche: prefs.approche, autoPose: prefs.autoPose }}
+      prefs={{ exit: prefs.exit, news: prefs.news, pull: prefs.pull, bot: prefs.bot, approche: prefs.approche, botMode: prefs.botMode }}
       pushInfo={{ devices, recent: recent.map((r) => ({ key: r.key, at: r.sentAt.toISOString() })) }}
       orders={orders.map((o) => ({
         id: o.id,

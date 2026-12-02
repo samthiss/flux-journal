@@ -19,6 +19,7 @@ import { sessionDate } from "@/lib/databento/clock";
 import { dayKey, blocksFor, afterMs, BLACKOUT_MS, type Blocking } from "@/lib/tradingPlan";
 import { exitAt } from "@/lib/exitTime";
 import { noterEvenement } from "@/lib/planEvents";
+import { botActif } from "@/lib/botMode";
 
 /** La clé partagée, posée sur Railway. Sans elle la porte est fermée, pas ouverte. */
 const CLE = () => process.env.BOT_API_KEY ?? "";
@@ -112,12 +113,19 @@ const vue = (o: {
  *
  * Sortir n'est pas annuler, et les deux listes ne se recoupent jamais : on
  * annule un ordre qui n'a pas été rempli, on sort d'une position qui l'est.
+ *
+ * Automatisation sur « off », les trois listes sont vides : le journal
+ * continue de proposer et de tenir les comptes, mais plus rien ne descend vers
+ * VolFix. C'est ici qu'on coupe plutôt que dans le script : le trader n'a pas
+ * à aller éteindre quelque chose sur sa machine, et un bot qui tourne encore
+ * ne trouve simplement rien à faire.
  */
 export async function travailDuBot(): Promise<{
   aPoser: OrdreBot[];
   aRetirer: (OrdreBot & { raison: string })[];
   aSortir: (OrdreBot & { raison: string })[];
 }> {
+  if (!botActif((await pushPrefs()).botMode)) return { aPoser: [], aRetirer: [], aSortir: [] };
   const [poser, retirer, sortir] = await Promise.all([
     prisma.planOrder.findMany({ where: { day: dayKey(sessionDate(Date.now())), status: "pending", botSentAt: null }, orderBy: { createdAt: "asc" } }),
     prisma.planOrder.findMany({ where: { status: "cancelled", botSentAt: { not: null }, botCancelAt: null }, orderBy: { createdAt: "asc" } }),

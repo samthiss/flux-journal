@@ -33,6 +33,7 @@ import {
   ecarteeParLOuverture,
 } from "@/lib/tradingPlan";
 import { TEINTES, NOMS, couleurDuNiveau, couleurSuivante, type Choisies, type Couleur } from "@/lib/lineColors";
+import { ETIQUETTES_BOT, MODES_BOT, botActif, poseSeul, type ModeBot } from "@/lib/botMode";
 import { setLevelColor, confirmPlanOrder, refusePlanOrder, addPlanOrder, closePlanOrder, fillPlanOrder, markPlanOrderPulled, removePlanOrder, resendPlanOrder, setPushPrefs, unfillPlanOrder } from "@/lib/actions/planOrders";
 import { addPushDevice, pushPublicKey, removePushDevice, sendTestPush } from "@/lib/actions/reminders";
 
@@ -68,7 +69,7 @@ export type PlanOrderRow = {
   /** La couleur du trait à tracer sur la chart pour que le bot pose dessus. */
   lineColor: string | null;
 };
-type Prefs = { exit: boolean; news: boolean; pull: boolean; bot: boolean; approche: boolean; autoPose: boolean };
+type Prefs = { exit: boolean; news: boolean; pull: boolean; bot: boolean; approche: boolean; botMode: ModeBot };
 
 // ---- A small store over localStorage: the checklist and the drawdown, kept in the browser ----
 const LS_EVENT = "trading-plan-store";
@@ -184,7 +185,10 @@ const btn = (color: string, filled = false): React.CSSProperties => ({
 });
 const input: React.CSSProperties = { fontFamily: "inherit", fontSize: 12, background: "#000", color: TXT, border: "1px solid #444", padding: "2px 5px", colorScheme: "dark" };
 
-const PREF_ROWS: [keyof Prefs, string, string][] = [
+/** Les préférences qui sont une case à cocher. Le mode du bot a son propre panneau. */
+type PrefBool = "exit" | "news" | "pull" | "bot" | "approche";
+
+const PREF_ROWS: [PrefBool, string, string][] = [
   ["exit", "Sortie max", "15 min avant puis à la sortie : 4 h après le remplissage, au plus tard 16:00 CT · 23:00 Berlin."],
   ["news", "News 3★", "15 min avant chaque news 3★ des devises de tes paires, pendant tes heures d'ordres."],
   ["pull", "Retrait d'ordre", "1 min avant chaque blackout, news 3★ ou fin des ordres : retire les ordres posés concernés."],
@@ -777,6 +781,12 @@ export default function TradingPlan({
    * succès. `null` quand il n'y a rien à dire (ordre déjà clos).
    */
   const botView = (o: PlanOrderRow): { texte: string; couleur: string; renvoi: boolean; retrait?: boolean } | null => {
+    // Automatisation coupée : rien ne descend vers VolFix, et la ligne ne doit
+    // pas laisser croire qu'un bot s'en occupe. Ce qu'il a déjà fait avant la
+    // coupure continue de se lire.
+    if (!botActif(prefs.botMode) && !o.botSentAt && !o.botError) {
+      return o.status === "pending" ? { texte: "À POSER À LA MAIN DANS VOLFIX", couleur: ORANGE, renvoi: false } : null;
+    }
     // Reprendre n'a de sens que si le bot peut encore voir l'ordre : il ne lit
     // que les ordres posés et, pour un retrait, les annulés. Sur un ordre
     // rempli ou clos, l'échec se lit mais ne se rejoue pas.
@@ -890,6 +900,50 @@ export default function TradingPlan({
     const [tag, couleur] = GENRES[e.kind] ?? ["—", "#8A8A8A"];
     return { ...e, tag, couleur, heure: berClock(new Date(e.at).getTime()) };
   });
+
+  /**
+   * Jusqu'où le bot travaille : trois positions, une seule à la fois.
+   *
+   * Son propre panneau et non une case parmi les notifications : une case
+   * cochée par erreur au milieu d'une liste de rappels fait partir des ordres
+   * réels. Trois boutons qui s'excluent disent mieux ce qui est engagé, et la
+   * position « complète » est écrite en rouge pour la même raison.
+   */
+  const panneauBot = (
+    <>
+      {MODES_BOT.map((m) => {
+        const choisi = prefs.botMode === m;
+        const danger = m === "complete";
+        const teinte = danger ? LOSS : m === "semi" ? GAIN : DIM;
+        return (
+          <button
+            key={m}
+            type="button"
+            aria-pressed={choisi}
+            disabled={pending}
+            className="term-row"
+            onClick={() => act(() => setPushPrefs({ ...prefs, botMode: m }))}
+            style={{ cursor: "pointer", display: "flex", gap: 10, alignItems: "flex-start", width: "100%", textAlign: "left", padding: "7px 10px", border: 0, borderBottom: "1px solid #141414", background: "transparent", fontFamily: "inherit", fontSize: "inherit", color: "inherit" }}
+          >
+            <span style={{ width: 16, height: 16, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 700, borderRadius: "50%", ...(choisi ? { background: teinte, color: "#000" } : { border: `1px solid ${danger ? ORANGE : "#666"}` }) }}>
+              {choisi ? "●" : ""}
+            </span>
+            <span style={{ flex: 1 }}>
+              <span style={{ color: choisi ? teinte : TXT, fontWeight: 700 }}>{ETIQUETTES_BOT[m].titre}</span>
+              <span style={{ display: "block", color: DIM, fontSize: 11, marginTop: 2, lineHeight: 1.45 }}>{ETIQUETTES_BOT[m].quoi}</span>
+            </span>
+          </button>
+        );
+      })}
+      <div style={{ color: DIM, fontSize: 11, padding: "8px 10px", lineHeight: 1.5 }}>
+        {poseSeul(prefs.botMode)
+          ? `Pose dans tes fenêtres uniquement, donc jamais pendant une news, quand le marché est à ${MARGE_TICKS} ticks d'une zone. Un ordre en attente au plus par paire, rien si la paire a déjà tradé, et rien à moins de ${RESTE_MIN} min de la fin d'une fenêtre. Le bot pose sur ton trait de couleur et sait le retirer tout seul.`
+          : botActif(prefs.botMode)
+            ? `Le journal prépare quand même l'ordre dès que le marché est à ${MARGE_TICKS} ticks d'une zone : il attend ton clic dans LIVE.`
+            : "Le journal prépare et tient les comptes comme avant ; les cartes de LIVE disent alors « à poser à la main dans VolFix ». Le bot peut continuer de tourner : il ne trouvera rien à faire."}
+      </div>
+    </>
+  );
 
   const panneauFil = (
     <>
@@ -1615,6 +1669,10 @@ export default function TradingPlan({
           {panneauFil}
         </Panel>
 
+          <Panel title="BOT" right={ETIQUETTES_BOT[prefs.botMode].titre}>
+            {panneauBot}
+          </Panel>
+
           <Panel title="NOTIFICATIONS" right={sub ? "CET APPAREIL : ACTIVÉ" : "CET APPAREIL : COUPÉ"}>
             <div style={{ padding: "8px 10px 4px", color: DIM, fontSize: 10.5, fontWeight: 700 }}>TYPES</div>
             {PREF_ROWS.map(([k, label, hint]) => (
@@ -1648,30 +1706,6 @@ export default function TradingPlan({
                 </span>
               </button>
             ))}
-
-
-            {/* La pose automatique n'est pas une notification : son propre bloc,
-                parce qu'une case cochée par erreur ici crée des ordres réels. */}
-            <div style={{ padding: "8px 10px 4px", color: ORANGE, fontSize: 10.5, fontWeight: 700, borderTop: "1px solid #1A1A1A", marginTop: 4 }}>POSE AUTOMATIQUE</div>
-            <button
-              type="button"
-              aria-pressed={prefs.autoPose}
-              disabled={pending}
-              className="term-row"
-              onClick={() => act(() => setPushPrefs({ ...prefs, autoPose: !prefs.autoPose }))}
-              style={{ cursor: "pointer", display: "flex", gap: 10, alignItems: "flex-start", width: "100%", textAlign: "left", padding: "6px 10px", border: 0, background: "transparent", fontFamily: "inherit", fontSize: "inherit", color: "inherit" }}
-            >
-              <span style={{ width: 16, height: 16, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 700, ...(prefs.autoPose ? { background: LOSS, color: "#000" } : { border: `1px solid ${ORANGE}` }) }}>
-                {prefs.autoPose ? "✓" : ""}
-              </span>
-              <span style={{ flex: 1 }}>
-                <span style={{ color: prefs.autoPose ? LOSS : TXT, fontWeight: 700 }}>Poser l&apos;ordre tout seul quand le marché est à {MARGE_TICKS} ticks d&apos;une zone</span>
-                <span style={{ display: "block", color: DIM, fontSize: 11, marginTop: 2, lineHeight: 1.45 }}>
-                  Dans tes fenêtres uniquement, donc jamais pendant une news. Un ordre en attente au plus par paire, rien si la paire a déjà tradé, et rien à moins de {RESTE_MIN} min de la fin d&apos;une fenêtre — un ordre qui n&apos;a pas le temps de se remplir ne sert à rien. Le bot pose sur ton trait de couleur et sait le retirer tout seul.
-                  {prefs.autoPose ? " Des ordres réels partent sans que tu regardes." : ""}
-                </span>
-              </span>
-            </button>
 
             <div style={{ padding: "8px 10px 4px", color: DIM, fontSize: 10.5, fontWeight: 700, borderTop: "1px solid #1A1A1A", marginTop: 4 }}>CET APPAREIL</div>
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, padding: "2px 10px 10px", fontSize: 11.5 }}>
@@ -2013,6 +2047,9 @@ export default function TradingPlan({
             )}
           </div>
 
+          </MobileHead>
+          <MobileHead title="BOT" right={ETIQUETTES_BOT[prefs.botMode].titre}>
+          {panneauBot}
           </MobileHead>
           <MobileHead title="NOTIFICATIONS" right={sub ? "CET APPAREIL : ACTIVÉ" : "CET APPAREIL : COUPÉ"}>
           <div style={{ padding: "10px 12px 4px", color: DIM, fontSize: 10.5, fontWeight: 700 }}>PROCHAINES · HEURES DE BERLIN</div>

@@ -12,6 +12,7 @@ import { ouvertures, releverOuvertures } from "@/lib/sessionOpen";
 import { releverZones, zonesTouchees } from "@/lib/zoneTouch";
 import { nettoyerPropositions, posesAutomatiques, retirerPourNews } from "@/lib/autoOrders";
 import { demanderLesSorties } from "@/lib/botOrders";
+import { poseSeul } from "@/lib/botMode";
 import { noterEvenement, purgerVieuxEvenements } from "@/lib/planEvents";
 
 /** How long before a blocking release the phone is told: time to pull the orders. */
@@ -142,13 +143,14 @@ export async function remindersTick(now = Date.now()) {
      * qui remplace l'alerte « pose ton ordre » : un message sur lequel on peut
      * agir vaut mieux qu'un message qui dit d'aller agir ailleurs.
      *
-     * Avec la pose automatique allumée il part directement au bot ; éteinte,
-     * il attend un CONFIRMER dans Ordres du jour et n'engage rien. Dans les
-     * deux cas la ligne concernée est alors écartée de l'alerte d'approche
-     * juste en dessous, qui n'aurait plus rien à annoncer.
+     * En automatisation complète il part directement au bot ; en semi et en
+     * off il attend un clic et n'engage rien. Dans les trois cas la ligne
+     * concernée est alors écartée de l'alerte d'approche juste en dessous, qui
+     * n'aurait plus rien à annoncer.
      */
-    const prepares = await posesAutomatiques(now, plans, blocking, day, prefs.autoPose ? "pending" : "proposed");
-    if (prepares.length) console.log(prefs.autoPose ? "pose automatique :" : "ordres préparés :", prepares.join(" · "));
+    const seul = poseSeul(prefs.botMode);
+    const prepares = await posesAutomatiques(now, plans, blocking, day, seul ? "pending" : "proposed");
+    if (prepares.length) console.log(seul ? "pose automatique :" : "ordres préparés :", prepares.join(" · "));
     const retires = await nettoyerPropositions(now, plans, blocking, day);
     if (retires.length) console.log("propositions retirées :", retires.join(" · "));
 

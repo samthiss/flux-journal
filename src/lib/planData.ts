@@ -4,6 +4,7 @@ import { CONTRACTS } from "@/lib/contracts";
 import { HOURS_WHY } from "@/lib/pairHoursWhy";
 import type { PairPlan } from "@/lib/tradingPlan";
 import { cle, type Choisies } from "@/lib/lineColors";
+import { MODE_BOT_DEFAUT, modeBot } from "@/lib/botMode";
 
 /**
  * Each pair the plan trades, from its backtest: the setting chosen for it,
@@ -40,9 +41,13 @@ export async function loadPairPlans(ownerId: string): Promise<PairPlan[]> {
   return pairs;
 }
 
-/** Which reminders are on. */
+/** Which reminders are on, and how far the bot works. */
 export async function pushPrefs() {
-  return (await prisma.pushPrefs.findUnique({ where: { id: 1 } })) ?? { id: 1, exit: true, news: true, pull: true, bot: true, approche: true, autoPose: false };
+  const r = await prisma.pushPrefs.findUnique({ where: { id: 1 } });
+  if (!r) return { id: 1, exit: true, news: true, pull: true, bot: true, approche: true, botMode: MODE_BOT_DEFAUT };
+  // Le mode vient d'une colonne de texte : on ne laisse pas une valeur
+  // inconnue décider si des ordres réels partent.
+  return { ...r, botMode: modeBot(r.botMode) };
 }
 
 /**
