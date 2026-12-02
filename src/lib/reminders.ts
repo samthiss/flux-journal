@@ -132,7 +132,7 @@ export async function remindersTick(now = Date.now()) {
     if (ouvertes.length) console.log("ouvertures relevées :", ouvertes.join(" · "));
 
     /**
-     * Les zones déjà travaillées hors fenêtre. Relevé incrémental : seules les
+     * Les zones déjà travaillées aujourd'hui. Relevé incrémental : seules les
      * bougies nouvelles sont lues, donc 9 Ko par paire au lieu de 40.
      */
     const usees = await releverZones(plans, blocking, day, now);

@@ -83,11 +83,13 @@ export async function posesAutomatiques(now: number, plans: PairPlan[], blocking
     if (ecarteeParLOuverture(ouv[c.symbol]?.price, proche.niveau, p.tick)) continue;
 
     /**
-     * Le prix a-t-il déjà travaillé cette zone hors fenêtre — la nuit, à une
-     * heure écartée, pendant une news ? Tant qu'il ne s'en est pas éloigné de
-     * 30 ticks, la zone est consommée : le mouvement a eu lieu sans que le
-     * plan puisse le prendre, et entrer après coup n'est pas ce que le
-     * backtest a compté.
+     * Le prix a-t-il déjà travaillé cette zone aujourd'hui ? Hors fenêtre — la
+     * nuit, à une heure écartée, pendant une news — le mouvement a eu lieu
+     * sans que le plan puisse le prendre. Dans la fenêtre, quand le prix de
+     * l'ordre a été traversé, le trade a eu lieu, par le journal ou à la main.
+     * Dans les deux cas la zone est consommée tant que le prix ne s'en est pas
+     * éloigné de 30 ticks : entrer après coup n'est pas ce que le backtest a
+     * compté.
      */
     if (consommee(touchees[c.symbol]?.[proche.niveau]?.awayTicks)) continue;
     /**

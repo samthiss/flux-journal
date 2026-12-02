@@ -259,7 +259,9 @@ export default function TradingPlan({
    */
   amplitudes: Record<string, number>;
   /**
-   * Les zones déjà travaillées hors fenêtre, par paire puis par niveau.
+   * Les zones que le prix a déjà travaillées aujourd'hui, par paire puis par
+   * niveau — la nuit, à une heure écartée, ou pendant la fenêtre quand le prix
+   * de l'ordre a été traversé.
    *
    * `ecart` est l'éloignement en ticks depuis le dernier passage : sous 30, la
    * zone est consommée pour la journée. Absente d'ici, une zone n'a pas été
@@ -422,7 +424,7 @@ export default function TradingPlan({
    * Remplace l'ancien résumé, qui redisait les news — déjà listées dans leur
    * propre panneau — et rappelait au trader de vérifier à la main des choses
    * que l'appli sait lire depuis qu'elle dépouille les bougies d'une minute :
-   * l'ouverture de 17h et les zones touchées hors fenêtre.
+   * l'ouverture de 17h et les zones déjà touchées.
    *
    * L'ordre est celui de l'urgence : ce qui est à portée d'abord, le reste
    * ensuite. Une ligne qui ne dit rien d'actionnable doit se lire vite et se
@@ -438,6 +440,8 @@ export default function TradingPlan({
     /** « 7/30 ticks » quand la zone attend son réarmement, et l'écart seul pour la jauge. */
     attente: string | null;
     ecart: number | null;
+    /** Quand le prix a travaillé la zone : c'est ce qui permet d'y reconnaître son propre trade. */
+    touchee: number | null;
     /** « posé 106.46875 » quand un ordre vit déjà. */
     ordre: string | null;
     /** Pourquoi il n'y a rien à en tirer, le cas échéant. */
@@ -448,7 +452,7 @@ export default function TradingPlan({
     const siens = orders.filter((o) => o.day === day && o.symbol === p.symbol);
     const fini = siens.find((o) => o.status === "filled" || o.status === "closed");
     const vivant = siens.find((o) => o.status === "pending" || o.status === "proposed");
-    const vide = { p, zone: "", ticks: 0, attente: null, ecart: null, ordre: null, dormant: null };
+    const vide = { p, zone: "", ticks: 0, attente: null, ecart: null, touchee: null, ordre: null, dormant: null };
 
     if (vivant)
       return { ...vide, rang: 0, zone: px(vivant.level, p.symbol), ordre: `${vivant.status === "proposed" ? "préparé" : "posé"} ${px(vivant.level, p.symbol)}` };
@@ -463,7 +467,13 @@ export default function TradingPlan({
     const usee = touchees[p.symbol]?.[String(L)];
 
     if (ecarteeParLOuverture(ouvertures[p.symbol], L, p.tick)) return { ...vide, rang: 3, zone, ticks };
-    if (consommee(usee?.ecart)) return { ...vide, rang: 1, zone, ticks, attente: `${Math.round(usee!.ecart)}/${REARME_TICKS} ticks`, ecart: Math.round(usee!.ecart) };
+    if (consommee(usee?.ecart))
+      return {
+        ...vide, rang: 1, zone, ticks,
+        attente: `${Math.round(usee!.ecart)}/${REARME_TICKS} ticks`,
+        ecart: Math.round(usee!.ecart),
+        touchee: Date.parse(usee!.at) || null,
+      };
     if (q.perimee) return { ...vide, rang: 4, zone, ticks, dormant: `prix figé, à ${ticks} ticks de ${zone}` };
     if (ticks <= p.sl) return { ...vide, rang: ticks <= MARGE_TICKS ? 0 : 1, zone, ticks };
     return { ...vide, rang: 2, zone, ticks };
@@ -707,7 +717,7 @@ export default function TradingPlan({
     const rubriques: React.ReactNode[] = [];
     const attente = par(1).filter((s) => s.attente);
     if (attente.length) {
-      rubriques.push(section("TOUCHÉES HORS FENÊTRE · EN ATTENTE DE RÉARMEMENT", ORANGE));
+      rubriques.push(section("ZONES DÉJÀ TOUCHÉES · EN ATTENTE DE RÉARMEMENT", ORANGE));
       for (const s of attente)
         rubriques.push(
           rangee(
@@ -715,6 +725,13 @@ export default function TradingPlan({
             s.p.symbol,
             <>
               <span style={{ color: ORANGE, fontWeight: 700 }}>zone {s.zone}</span>
+              {/* L'heure de la touche : c'est ce qui dit s'il s'agit d'un
+                  passage de la nuit ou de son propre trade de la journée. */}
+              {s.touchee !== null && (
+                <span style={{ color: DIM, fontSize: 11, marginLeft: 10 }}>
+                  touchée {ctClock(s.touchee)} CT · {berClock(s.touchee)} BER
+                </span>
+              )}
               <span style={{ color: DIM, fontSize: 11, marginLeft: 10 }}>éloignée de {s.attente}</span>
             </>,
             // La jauge se remplit vers le réarmement : à 30 ticks, la zone

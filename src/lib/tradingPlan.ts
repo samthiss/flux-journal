@@ -125,7 +125,7 @@ export const RESTE_MIN = 10;
 /** Une zone à moins de 15 ticks de l'ouverture de 17h ne se trade pas : pas d'approche. */
 export const ECART_OUVERTURE_TICKS = 15;
 
-/** Une zone touchée hors fenêtre ne redevient jouable qu'après 30 ticks d'éloignement. */
+/** Une zone déjà touchée ne redevient jouable qu'après 30 ticks d'éloignement. */
 export const REARME_TICKS = 30;
 
 /** La séance a-t-elle ouvert sur cette zone ? */
@@ -134,7 +134,7 @@ export function ecarteeParLOuverture(ouverture: number | undefined, niveau: numb
   return Math.abs(ouverture - niveau) / tick < ECART_OUVERTURE_TICKS;
 }
 
-/** La zone a-t-elle été travaillée hors fenêtre sans que le prix s'en éloigne ? */
+/** La zone a-t-elle été travaillée sans que le prix s'en éloigne depuis ? */
 export function consommee(ecart: number | undefined): boolean {
   return ecart !== undefined && ecart < REARME_TICKS;
 }
