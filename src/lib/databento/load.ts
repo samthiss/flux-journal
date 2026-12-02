@@ -29,13 +29,22 @@ export function bars(symbol: string, source: string): Dataset {
     return { symbol, t: g(0), o: g(1), h: g(2), l: g(3), c: g(4), n, from: a[1], to: a[n], importedAt: 0 };
   }
   const full = path.join(DOWNLOADS, source);
+  /*
+    Les deux schémas Databento que le journal sait lire. `trades` est celui des
+    7 paires du carnet : une ligne par transaction, des centaines de Mo par an
+    et par marché, et le volume par minute se recalcule (scripts/databento-volume.ts).
+    `ohlcv-1m` donne directement les bougies ET leur volume pour quelques
+    dizaines de Mo : c'est le schéma à prendre pour un marché qu'on essaie, ou
+    pour un historique long.
+  */
+  const lisible = (f: string) => f.endsWith(".trades.csv") || f.endsWith(".ohlcv-1m.csv");
   let parts: Dataset[] = [];
   if (source.endsWith(".csv")) parts = parseDatabentoCsv(readFileSync(full, "utf8"), null);
   else if (source.endsWith(".zip")) {
-    const list = execFileSync("unzip", ["-Z1", full], { maxBuffer: 1e7 }).toString().split("\n").filter((f) => f.endsWith(".trades.csv")).sort();
+    const list = execFileSync("unzip", ["-Z1", full], { maxBuffer: 1e7 }).toString().split("\n").filter(lisible).sort();
     for (const f of list) parts.push(...parseDatabentoCsv(execFileSync("unzip", ["-p", full, f], { maxBuffer: 2e9 }).toString(), null));
   } else
-    for (const f of readdirSync(full).filter((f) => f.endsWith(".trades.csv")).sort())
+    for (const f of readdirSync(full).filter(lisible).sort())
       parts.push(...parseDatabentoCsv(readFileSync(path.join(full, f), "utf8"), null));
   const d = mergeDatasets(parts.filter((p) => p.symbol === symbol));
   const buf = new Float64Array(1 + 5 * d.n);

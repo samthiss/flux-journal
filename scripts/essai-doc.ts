@@ -368,21 +368,32 @@ function stats(trades: Trade[], mois: number) {
       achat de repli — le mécanisme des zones. « suite » ne prend que celles
       où il a continué : du momentum pour de vrai.
     */
+    /*
+      `attente` : à partir de quelle heure l'ordre peut partir. « libre » =
+      dès que la paire le permet — sur ZS c'est 8h, six heures après le
+      signal, et c'est ce décalage qui gagne. « 8h » force la même attente
+      sur TOUTES les paires, sans quoi la comparaison n'en est pas une : ZW
+      peut trader à 2h, donc son signal et son entrée se confondent et elle
+      teste autre chose que ZS.
+    */
     for (const lecture of ["2h", "ouverture"] as const)
+    for (const attente of ["libre", "8h"] as const)
     for (const entre2h of ["tout", "repli", "suite"] as const)
     for (const M of [5, 10, 20])
       for (const seuil of [1, 2])
         for (const cible of ["1.5R", "2R"] as const)
-          essai("MOMENTUM", `lu ${lecture === "2h" ? "2h" : `${premiereHeure}h`} ${entre2h}, ${M} h > ${seuil} × stop, ${cible}`, (s) => {
+          essai("MOMENTUM", `lu ${lecture === "2h" ? "2h" : `${premiereHeure}h`} ${attente === "8h" ? "→8h" : "→libre"} ${entre2h}, ${M}h >${seuil}×, ${cible}`, (s) => {
             const i0 = barreA(s, lecture === "2h" ? 2 : premiereHeure);
             if (i0 < 0) return [];
+            const iAttente = attente === "8h" ? barreA(s, 8) : i0;
+            if (iAttente < 0) return [];
             let de = i0;
             while (de > 0 && b.t[i0] - b.t[de] < M * 3600000) de--;
             const bouge = (b.c[i0] - b.c[de]) / tick;
             if (Math.abs(bouge) < seuil * pair.pick.sl) return [];
             const dir: 1 | -1 = bouge > 0 ? 1 : -1;
             // La première minute où l'ordre peut vraiment partir.
-            let iOuvre = i0;
+            let iOuvre = Math.max(i0, iAttente);
             while (iOuvre < s.a && !ouvrable[iOuvre]) iOuvre++;
             if (iOuvre >= s.a) return [];
             if (entre2h !== "tout") {
@@ -390,7 +401,7 @@ function stats(trades: Trade[], mois: number) {
               if (entre2h === "repli" ? depuis >= 0 : depuis <= 0) return [];
             }
             // Au marché dès l'ouverture des heures, stop au départ du mouvement.
-            return [{ des: i0, dir, genre: "stop", prix: b.c[i0], stopPrix: b.c[de], cibleR: Rde(cible) }];
+            return [{ des: Math.max(i0, iAttente), dir, genre: "stop", prix: b.c[i0], stopPrix: b.c[de], cibleR: Rde(cible) }];
           });
 
     // ---- 4. Gap d'ouverture ----
@@ -508,6 +519,19 @@ function stats(trades: Trade[], mois: number) {
             `${(g.reduce((a, t) => a + t.minutes, 0) / g.length).toFixed(0)} min en position`
         );
       }
+      const gagnants = tr.filter((t) => t.gagnant);
+      const perdants = tr.filter((t) => !t.gagnant);
+      console.log(
+        `  gagnants ${gagnants.length}/${tr.length} = ${((100 * gagnants.length) / tr.length).toFixed(0)} % · ` +
+          `gain moyen ${(gagnants.reduce((a, t) => a + t.pnl, 0) / gagnants.length).toFixed(0)} $ · ` +
+          `perte moyenne ${(perdants.reduce((a, t) => a + t.pnl, 0) / perdants.length).toFixed(0)} $ · ` +
+          `espérance ${(tr.reduce((a, t) => a + t.pnl, 0) / tr.length).toFixed(0)} $/trade`
+      );
+      // Les sorties au temps, séparées : c'est là que se joue le taux.
+      const tps = tr.filter((t) => t.out === "TEMPS");
+      console.log(
+        `  dont sorties à 4 h : ${tps.filter((t) => t.gagnant).length} gagnantes / ${tps.filter((t) => !t.gagnant).length} perdantes`
+      );
       const risques = tr.map((t) => t.risque).sort((a, c) => a - c);
       console.log(`  risque pris : médiane ${risques[risques.length >> 1].toFixed(0)} tk · mini ${risques[0].toFixed(0)} · maxi ${risques[risques.length - 1].toFixed(0)}`);
       console.log(`  durée : médiane ${[...tr.map((t) => t.minutes)].sort((a, c) => a - c)[tr.length >> 1].toFixed(0)} min · maxi ${Math.max(...tr.map((t) => t.minutes)).toFixed(0)}`);
