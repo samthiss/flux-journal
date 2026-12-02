@@ -151,7 +151,7 @@ const PAIRS: Record<string, { source: string; levels: number[]; excludeHours: nu
   // contract stay, so putting it back is one line.
   // Set for the win rate: TP1 20 wins four trades in five, where 30 wins
   // two in three for 12 a month more.
-  "6N": { source: "GLBX-20261113-6B8HPAQ9AC", levels: [0.59885, 0.593, 0.57795, 0.57165, 0.57, 0.56495, 0.55965], excludeHours: [2, 7, 8], tp1s: FX_TP1, pick: { sl: 25, tp1: 20, tp2: 130 } },
+  "6N": { source: "GLBX-20261113-6B8HPAQ9AC", levels: [0.59885, 0.593, 0.57795, 0.57165, 0.57, 0.56495, 0.55965, 0.55355, 0.54915], excludeHours: [2, 7, 8], tp1s: FX_TP1, pick: { sl: 25, tp1: 20, tp2: 130 } },
   // Added 2026-11-14: levels where the year turned, the ones broken or
   // untouched since May left out. Set for the win rate: TP1 20 wins four
   // trades in five, where 30 wins a little less for 30 a month more.

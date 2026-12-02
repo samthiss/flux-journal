@@ -86,13 +86,13 @@ vérifier ce qui précède, ou ce que les fenêtres d'ordres imposent déjà.
 |---|---|---|---|---|---|---|
 | 6B | 1,3189 · **1,3262** · 1,3335 · 1,3430 · 1,3478 · 1,3652 · 1,3862 | 25 | 18 | 75 | 2h–8h seulement | 312 $ |
 | 6E | 1,1202 · 1,13015 · 1,1398 · 1,1505 · 1,1597 · 1,16595 · 1,1683 · 1,1757 | 25 | 30 | 80 | 2h–14h | 312 $ |
-| 6N | 0,55965 · 0,56495 · 0,5700 · 0,57165 · 0,57795 · 0,5930 · 0,59885 | 25 | 20 | 130 | 3h–7h, 9h–14h | 250 $ |
+| 6N | **0,54915** · **0,55355** · 0,55965 · 0,56495 · 0,5700 · 0,57165 · 0,57795 · 0,5930 · 0,59885 | 25 | 20 | 130 | 3h–7h, 9h–14h | 250 $ |
 | 6C | 0,7078 · 0,70965 · 0,71235 · 0,71705 · 0,7196 · 0,7269 · 0,72975 | 25 | 20 | 55 | 2h–14h | 250 $ |
 | ZN | 104'065 · 104'245 · 105'275 · 106'15 · 107'14 · 108'01 · 108'265 · 109'315 · 111'14 · 112'025 | 12 | 5 | 30 | 2h–14h | 375 $ |
 | ZS | 1154,25 · 1199,00 · 1229,50 · **1238,75** · 1294,75 · 1329,75 | 12 | 10 | 45 | 8h–14h seulement | 300 $ |
 | ZW | 505,25 · 575,00 · 606,50 · 634,50 · 680,25 · 710,50 | 15 | 5 | 40 | 2h–8h, 9h–14h | 375 $ |
 
-Niveaux revus le 20.11.2026 comme des zones de 20 ticks : chaque ligne est posée au milieu des ticks qui gagnent, pour qu'une ligne placée 1 ou 2 ticks à côté marche encore (voir le journal du 20.11). ZS 1329,75 est nouveau et a encore trop peu de trades pour être jugé. 6E, 6N et ZN alignés sur le graphique du trader le 21.11 (ZN : 5 zones ajoutées, 1 à 3 trades chacune pour l'instant ; 109'315 et 108'01 ne marchent qu'au tick près).
+Niveaux revus le 20.11.2026 comme des zones de 20 ticks : chaque ligne est posée au milieu des ticks qui gagnent, pour qu'une ligne placée 1 ou 2 ticks à côté marche encore (voir le journal du 20.11). ZS 1329,75 est nouveau et a encore trop peu de trades pour être jugé. 6E, 6N et ZN alignés sur le graphique du trader le 21.11 (ZN : 5 zones ajoutées, 1 à 3 trades chacune pour l'instant ; 109'315 et 108'01 ne marchent qu'au tick près). 6N 0,55355 et 0,54915 ajoutées le 02.12.2026 : aucun trade sur l'année testée, le carnet est inchangé (voir §5).
 
 **Pourquoi ces réglages :**
 
@@ -202,10 +202,18 @@ On ne refait pas ces tests sans raison nouvelle.
   cette collision — 6B prend onze trades de plus, dont certains le même jour
   que d'autres paires. À revoir si la limite journalière devient gênante.
 - **6N 0,55355 : invisible pour le plan.** Le prix n'y est passé qu'une fois
-  dans l'année, le 06.11 entre 08h23 et 08h31 CT, et **8h est une heure
+  dans l'année, le 06.11 entre 08h09 et 08h31 CT, et **8h est une heure
   écartée sur 6N**. Aucun niveau placé entre 0,5528 et 0,5544 ne prend le
   moindre trade. La ligne n'est pas fausse ; elle tombe dans l'heure que la
-  paire exclut.
+  paire exclut. Ce que le trade aurait donné sans l'exclusion, rejoué sur les
+  bougies : ouverture de 17h à 0,56025 (134 ticks au-dessus, approche faite),
+  achat rempli à 08h09, TP1 à 08h35, runner sorti au stop suiveur à 09h46 à
+  +33 ticks — **+53 ticks, ≈ 180 $**, une fois dans l'année.
+  **0,54915** : le prix ne l'atteint jamais ; le plus bas de l'année est
+  0,55345, soit 86 ticks au-dessus.
+  **Les deux ajoutées quand même le 02.12.2026**, à la demande du trader :
+  le carnet ne bouge pas d'un dollar (6N 49 trades, 637 $/mois, DD 365 $,
+  même configuration), elles sont là pour le jour où le prix y redescend.
 - **ZS 1238,75, ajoutée le 01.12** : +62 $/mois sur le carnet, 3 trades
   (22.07, 21.10, 30.10), et **pas un dollar de drawdown en plus** — 450 $
   avant comme après. Elle est à 37 ticks de 1229,50, donc au-delà du
