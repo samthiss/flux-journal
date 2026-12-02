@@ -109,6 +109,20 @@ export type Rules = {
    * that opened by the level and went away from it then counts.
    */
   approachFrom?: "open" | "farthest";
+  /**
+   * La VWAP de la séance doit être au moins à tant de ticks du niveau, **dans
+   * le sens du trade** : au-dessus pour un achat, en dessous pour une vente.
+   *
+   * C'est la règle que le plan énonce à la main sans la mesurer — « un prix
+   * qui traîne sur un niveau depuis des heures ne rebondit plus ». Une VWAP
+   * posée sur le niveau, ou de l'autre côté, dit que le niveau est le centre
+   * de gravité de la séance : le prix n'est pas tombé dessus, il y vit.
+   *
+   * À ne pas confondre avec le TP1 placé devant la VWAP, mesuré le 16.11 et
+   * perdant : ici aucun prix ne bouge, le trade est seulement écarté ou pas.
+   * Demande `settings.vwap`.
+   */
+  vwapFar?: number | null;
 };
 export type Settings = {
   lots: number;
@@ -158,6 +172,11 @@ export type Settings = {
    * the trade was missed, the order not left for a return.
    */
   fill?: Fill;
+  /**
+   * La VWAP de séance minute par minute, alignée sur `bars.t` : ce que
+   * `rules.vwapFar` lit. NaN là où la séance n'a encore rien échangé.
+   */
+  vwap?: Float64Array | null;
 };
 
 export type Fill = { through: number; cancelOnMiss?: boolean };
@@ -929,6 +948,13 @@ export async function analyse(
         const x = list[i];
         if ((x.down && tr.dir === -1) || (!x.down && tr.dir === 1)) return false;
       }
+    }
+    // La VWAP au moment du remplissage, du bon côté du niveau et assez loin.
+    // Rien à dire tant que la séance n'a pas échangé : un trade n'est pas
+    // écarté faute de mesure.
+    if (r.vwapFar && settings.vwap) {
+      const v = settings.vwap[barAt(t)];
+      if (Number.isFinite(v) && ((v - tr.zone) * tr.dir) / tick < r.vwapFar - 1e-6) return false;
     }
     if (r.hours || r.excludeHours?.length) {
       const h = exchangeHour(t);

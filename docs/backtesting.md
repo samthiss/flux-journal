@@ -214,6 +214,41 @@ On ne refait pas ces tests sans raison nouvelle.
   **Les deux ajoutées quand même le 02.12.2026**, à la demande du trader :
   le carnet ne bouge pas d'un dollar (6N 49 trades, 637 $/mois, DD 365 $,
   même configuration), elles sont là pour le jour où le prix y redescend.
+- **La VWAP comme filtre de sélection sur les zones** (02.12, les 7 paires,
+  `npx tsx scripts/essai-vwap.ts`). L'idée : mettre un chiffre sur la seule
+  règle du plan qui n'en a jamais eu — « un prix qui traîne sur un niveau
+  depuis des heures ne rebondit plus » (§2). Mesure : à la minute du
+  remplissage, la distance de la VWAP de séance (ancrée à 17h CT, volume par
+  minute de `scripts/databento-volume.ts`) au **niveau**, signée dans le sens
+  du trade. Écarter le trade si elle est inférieure à k × le stop de la paire.
+  Une seule condition ajoutée (`rules.vwapFar`), posée dans `allowed()` pour
+  qu'un trade écarté ne consomme pas la journée. **Ça perd à tous les k, et le
+  témoin tranche** : référence 366 trades, 4 100 $/mois net ; k=0,5 −186
+  $/mois (−2 % de trades), k=1 **−830** (−27 %), k=1,5 **−2 012** (−55 %). Les
+  trades écartés, mesurés seuls, **gagnent** et gagnent sur les deux moitiés
+  de l'année : +830 $/mois à k=1 (4 278 / 6 309 $), +1 983 à k=1,5. Critère
+  d'abandon fixé avant de lancer, atteint.
+  **Et la règle est fausse là où elle prétend s'appliquer.** Au plus près —
+  VWAP posée sur le niveau, k=0,5 — les 8 trades écartés valent **246 $ chacun
+  contre 141 de moyenne** : ce sont les meilleurs de l'année. L'échantillon
+  est trop petit pour conclure à l'inverse, mais il suffit à dire que « le
+  prix qui vit sur le niveau ne rebondit pas » ne se lit pas dans les
+  chiffres.
+  **Ce qui existe quand même, et ne suffit pas** : à partir d'un stop de
+  distance, il y a un vrai dégradé dans le sens attendu — gardés 152 $/trade
+  contre 109 pour les écartés à k=1, 160 contre 122 à k=1,5. La VWAP porte
+  donc un peu d'information sur les trades de zones. Mais +8 % de qualité par
+  trade ne paie jamais −27 % de trades, et le drawdown ne suit pas : 6E passe
+  de 1 113 à 1 106 $ à k=1. À k=1,5, 6E tombe à 769 $ de DD mais perd 311
+  $/mois — le rapport gain/DD monte de 1,10 à 1,19, pas assez pour un
+  cinquième du revenu de la paire. **Pas retenu.**
+  Deux acquis réutilisables. (1) **Le plafond d'un trade par jour ne mord
+  presque jamais** : à k=1, 269 gardés + 97 écartés = 366, exactement la
+  référence — retirer un trade n'a jamais laissé un autre niveau prendre la
+  journée. (2) `src/lib/databento/vwap.ts` calcule la VWAP de séance minute
+  par minute pour n'importe quelle paire (volume connu sur 100 % des minutes
+  de 6E, VWAP toujours dans le range de sa séance sur les 260 séances) : le
+  prochain essai qui en a besoin ne repart pas de zéro.
 - **6C 0,70165, ajoutée le 02.12** : 3 trades, 2 gagnants, +405 $ sur
   l'année (14.10 +29,5 tk, 12.11 +13 tk, 13.11 −2 tk), **+34 $/mois sur 6C**
   — 461 → 495 brut, 55 → 58 trades — et **pas un dollar de drawdown en plus**
@@ -427,6 +462,7 @@ On ne refait pas ces tests sans raison nouvelle.
   - 6B : TP1 (et trailing) de 20 à 18 ticks.
   - 6B, stop à l'entrée quand la VWAP est touchée à +15 ticks testé : ne sauve aucune perte, coûte ≈ −10 $/mois, pas retenu.
   - Stratégie de tendance (retour sur la VWAP de la séance après 2 à 4 h du même côté) testée : elle perd, pas retenue.
+  - *(Suite le 02.12 : la VWAP comme filtre de sélection sur les zones — la cinquième et dernière façon de s'en servir, perdante aussi. Voir §5.)*
   - Trois idées de tendance testées (niveau cassé, range de Londres, plus haut/bas de la veille) : quatre pistes à vérifier — 6B range de Londres, ZS et ZW cassure-retour sur la veille, 6E et ZW retour sur niveau cassé.
 - **Premier retrait et règle de constance 20 %** (19.11, compte direct funded : meilleur jour ≤ 20 % du profit). Simulation sur 11 fenêtres de 2 mois (compte pris au début d’un mois, retrait à la fin du 2e), 1 compte, 2 lots, frais déduits, sans limite de positions. Level Bounce seul : retrait possible 4 à 7 fenêtres sur 11 selon le plafond de gain, jamais déc.-janv. avec 1 tick de glissement (décembre-janvier faibles : +1 919 / +833 $). Level Bounce + Trend Retest : sans plafond 8/11 ; gain plafonné à 300 $ par trade et arrêt pour la journée à +300 $ : 10/11 (sans ou avec 1 tick de glissement), ≈ 4 200 à 5 000 $ sur 2 mois ; déc.-janv. OK dès le 30.12. Plafonner un seul trade ne suffit pas sans le second : un trade ZS ou 6B rapporte 600 à 900 $.
 - **Délai jusqu’au 1er retrait (constance 20 %)** (19.11) : 11 départs (le 1er de chaque mois), 1 compte, 1 tick de glissement par trade, limite −500 $/jour, retrait dès que profit ≥ 500 $ et meilleur jour ≤ 20 % du profit ; jours calendaires. Level Bounce seul : médiane 76 j (gain plafonné 500 $ : 48 ; 300 $ : 45 ; 200 $ : 26). LB + Trend Retest : sans plafond 36 j (19 à 100) ; plafond 500 $ 36 j (18 à 67) ; 300 $ 32 j (14 à 74) ; 200 $ 23 j (8 à 81). Plafond = sortie à +X $ par trade et arrêt pour la journée à +X $.
