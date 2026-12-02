@@ -87,7 +87,17 @@ type Ordre = {
   cibleR?: number;
 };
 
-type Trade = { t: number; pnl: number; lots: number; gagnant: boolean };
+type Trade = {
+  t: number;
+  pnl: number;
+  lots: number;
+  gagnant: boolean;
+  /** Comment il s'est terminé, les ticks pris, le risque réel et la durée. */
+  out: "SL" | "TP" | "TEMPS";
+  ticks: number;
+  risque: number;
+  minutes: number;
+};
 
 function jouer(
   b: Barres,
@@ -147,21 +157,24 @@ function jouer(
   const ticksRisque = r / tick;
   const lots = Math.max(1, Math.min(MAX_CONTRATS, Math.floor(RISQUE / (ticksRisque * valeur))));
   const limite = Math.min(b.t[fill] + MAX_HEURES * 3600000, flat);
-  const sortie = (j: number, p: number, glisse: number): Trade => {
+  const sortie = (j: number, p: number, glisse: number, out: Trade["out"]): Trade => {
     const ticks = (o.dir * (p - entree)) / tick - glisse;
-    return { t: b.t[fill], lots, gagnant: ticks > 0, pnl: ticks * valeur * lots - FRAIS[symbole] * lots };
+    return {
+      t: b.t[fill], lots, out, ticks, risque: ticksRisque, minutes: (b.t[j] - b.t[fill]) / 60000,
+      gagnant: ticks > 0, pnl: ticks * valeur * lots - FRAIS[symbole] * lots,
+    };
   };
   for (let j = fill; j < a && b.t[j] <= limite; j++) {
     const contre = o.dir === 1 ? b.l[j] <= stop + eps : b.h[j] >= stop - eps;
     const pour = cible !== null && (o.dir === 1 ? b.h[j] >= cible - eps : b.l[j] <= cible + eps);
     // Le stop d'abord : à l'intérieur d'une minute on ne sait pas l'ordre, et
     // le compter en sa faveur serait se mentir.
-    if (contre) return sortie(j, stop, 1);
-    if (pour) return sortie(j, cible!, 0);
+    if (contre) return sortie(j, stop, 1, "SL");
+    if (pour) return sortie(j, cible!, 0, "TP");
   }
   let fin = fill;
   for (let j = fill; j < a && b.t[j] <= limite; j++) fin = j;
-  return sortie(fin, b.c[fin], 0);
+  return sortie(fin, b.c[fin], 0, "TEMPS");
 }
 
 /** Le pnl de chaque séance : ce qu'il faut pour additionner deux stratégies. */
@@ -213,6 +226,7 @@ function stats(trades: Trade[], mois: number) {
   const symboles = (process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(PAIRS)).map((s) => s.toUpperCase());
   type Ligne = { symbole: string; strategie: string; reglage: string; h1: ReturnType<typeof stats>; h2: ReturnType<typeof stats>; tout: ReturnType<typeof stats>; jours: Map<number, number> };
   const lignes: Ligne[] = [];
+  const lignesTrades: { symbole: string; strategie: string; reglage: string; trades: Trade[]; h1n: number; h1mois: number }[] = [];
 
   for (const symbole of symboles) {
     const pair = PAIRS[symbole];
@@ -287,6 +301,7 @@ function stats(trades: Trade[], mois: number) {
         tout: stats(trades, moisTotal),
         jours: parSeance(trades),
       });
+      lignesTrades.push({ symbole, strategie, reglage, trades, h1n: trades.filter((t) => t.t < milieu).length, h1mois: stats(trades.filter((t) => t.t < milieu), moisTotal / 2).mois });
     };
 
     const Rde = (c: "1.5R" | "2R") => (c === "1.5R" ? 1.5 : 2);
@@ -469,6 +484,44 @@ function stats(trades: Trade[], mois: number) {
           `1re ${l.h1.mois.toFixed(0).padStart(6)} → 2e ${l.h2.mois.toFixed(0).padStart(6)} $/mois · DD ${l.tout.dd.toFixed(0).padStart(5)}`
       );
     console.log("");
+  }
+
+  // TRACE=ZS:MOMENTUM imprime le portrait du meilleur réglage de la case :
+  // comment les trades finissent, ce qu'ils risquent, combien de temps ils
+  // durent. C'est ce qu'il faut pour trader la règle à la main.
+  const trace = process.env.TRACE;
+  if (trace) {
+    const [sym, strat] = trace.toUpperCase().split(":");
+    const cand = lignesTrades.filter((x) => x.symbole === sym && x.strategie === strat && x.h1n >= 10);
+    if (cand.length) {
+      const best = cand.reduce((x, c) => (c.h1mois > x.h1mois ? c : x));
+      const tr = best.trades;
+      console.log(`──── ${sym} · ${strat} · ${best.reglage} ────`);
+      const par = (o: Trade["out"]) => tr.filter((t) => t.out === o);
+      for (const o of ["TP", "SL", "TEMPS"] as const) {
+        const g = par(o);
+        if (!g.length) continue;
+        console.log(
+          `  ${o.padEnd(6)} ${String(g.length).padStart(3)} trades (${((100 * g.length) / tr.length).toFixed(0)} %) · ` +
+            `${(g.reduce((a, t) => a + t.pnl, 0)).toFixed(0).padStart(6)} $ · ` +
+            `moyenne ${(g.reduce((a, t) => a + t.ticks, 0) / g.length).toFixed(1)} tk · ` +
+            `${(g.reduce((a, t) => a + t.minutes, 0) / g.length).toFixed(0)} min en position`
+        );
+      }
+      const risques = tr.map((t) => t.risque).sort((a, c) => a - c);
+      console.log(`  risque pris : médiane ${risques[risques.length >> 1].toFixed(0)} tk · mini ${risques[0].toFixed(0)} · maxi ${risques[risques.length - 1].toFixed(0)}`);
+      console.log(`  durée : médiane ${[...tr.map((t) => t.minutes)].sort((a, c) => a - c)[tr.length >> 1].toFixed(0)} min · maxi ${Math.max(...tr.map((t) => t.minutes)).toFixed(0)}`);
+      console.log(`  pire trade ${Math.min(...tr.map((t) => t.pnl)).toFixed(0)} $ · meilleur ${Math.max(...tr.map((t) => t.pnl)).toFixed(0)} $`);
+      const mois = new Map<string, number>();
+      for (const t of tr) {
+        const k = new Date(t.t).toISOString().slice(0, 7);
+        mois.set(k, (mois.get(k) ?? 0) + t.pnl);
+      }
+      const liste = [...mois.entries()].sort();
+      console.log(`  mois positifs : ${liste.filter(([, v]) => v > 0).length} / ${liste.length}`);
+      console.log("  " + liste.map(([k, v]) => `${k.slice(5)} ${v >= 0 ? "+" : ""}${v.toFixed(0)}`).join(" · "));
+      console.log("");
+    }
   }
 
   let tenues = 0;
