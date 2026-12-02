@@ -42,6 +42,8 @@ const LOSS = lossColor;
 const BUY = "#4FC3F7";
 const SELL = "#E879F9";
 const DIM = "#8A8A8A";
+/** Le gris des titres de rubrique du gabarit : plus sourd que DIM, pour que le titre passe derrière la ligne qu'il annonce. */
+const FAINT = "#5E5E5E";
 const TXT = "#FFF";
 
 export type DayNews = { at: string | null; currency: string; title: string; impact: "high" | "medium" | "low"; kind: "release" | "holiday" };
@@ -430,8 +432,9 @@ export default function TradingPlan({
     /** La zone la plus proche, écrite, et la distance en ticks. */
     zone: string;
     ticks: number;
-    /** « 7/30 ticks » quand la zone attend son réarmement. */
+    /** « 7/30 ticks » quand la zone attend son réarmement, et l'écart seul pour la jauge. */
     attente: string | null;
+    ecart: number | null;
     /** « posé 106.46875 » quand un ordre vit déjà. */
     ordre: string | null;
     /** Pourquoi il n'y a rien à en tirer, le cas échéant. */
@@ -442,7 +445,7 @@ export default function TradingPlan({
     const siens = orders.filter((o) => o.day === day && o.symbol === p.symbol);
     const fini = siens.find((o) => o.status === "filled" || o.status === "closed");
     const vivant = siens.find((o) => o.status === "pending" || o.status === "proposed");
-    const vide = { p, zone: "", ticks: 0, attente: null, ordre: null, dormant: null };
+    const vide = { p, zone: "", ticks: 0, attente: null, ecart: null, ordre: null, dormant: null };
 
     if (vivant)
       return { ...vide, rang: 0, zone: px(vivant.level, p.symbol), ordre: `${vivant.status === "proposed" ? "préparé" : "posé"} ${px(vivant.level, p.symbol)}` };
@@ -457,7 +460,7 @@ export default function TradingPlan({
     const usee = touchees[p.symbol]?.[String(L)];
 
     if (ecarteeParLOuverture(ouvertures[p.symbol], L, p.tick)) return { ...vide, rang: 3, zone, ticks };
-    if (consommee(usee?.ecart)) return { ...vide, rang: 1, zone, ticks, attente: `${Math.round(usee!.ecart)}/${REARME_TICKS} ticks` };
+    if (consommee(usee?.ecart)) return { ...vide, rang: 1, zone, ticks, attente: `${Math.round(usee!.ecart)}/${REARME_TICKS} ticks`, ecart: Math.round(usee!.ecart) };
     if (q.perimee) return { ...vide, rang: 4, zone, ticks, dormant: `prix figé, à ${ticks} ticks de ${zone}` };
     if (ticks <= p.sl) return { ...vide, rang: ticks <= MARGE_TICKS ? 0 : 1, zone, ticks };
     return { ...vide, rang: 2, zone, ticks };
@@ -514,6 +517,39 @@ export default function TradingPlan({
       <span style={{ position: "absolute", inset: "0 auto 0 0", width: `${Math.max(2, Math.min(100, part))}%`, background: couleur, height: "100%" }} />
     </span>
   );
+  /**
+   * La rangée compacte du gabarit : la paire, ce qu'on en dit, et la jauge.
+   *
+   * Une ligne par paire, et non plus toutes les paires d'une rubrique collées
+   * sur une seule ligne de texte. Le gabarit a raison : « 6N · 301 tk » se
+   * retrouve d'un coup d'œil, « 6N 301 tk · ZS 122 tk · 6B 1,3045 » se relit
+   * mot à mot. Et une rangée peut porter sa jauge, ce qu'un texte ne peut pas.
+   */
+  const rangee = (cle: string, code: string, milieu: React.ReactNode, droite?: React.ReactNode, faible = false) => (
+    <div
+      key={cle}
+      style={{
+        display: "grid",
+        gridTemplateColumns: "40px minmax(0, 1fr) 124px",
+        gap: 10,
+        alignItems: "center",
+        padding: "7px 10px",
+        borderBottom: "1px solid #141414",
+        fontSize: 12.5,
+        opacity: faible ? 0.75 : 1,
+      }}
+    >
+      <span style={{ color: TXT, fontWeight: 700, fontSize: 13.5 }}>{code}</span>
+      <span style={{ minWidth: 0 }}>{milieu}</span>
+      <span style={{ display: "flex", flexDirection: "column", gap: 5, alignItems: "flex-end", textAlign: "right" }}>{droite}</span>
+    </div>
+  );
+  /** « 122 tk » du gabarit : le nombre en gras, l'unité en gris. */
+  const enTicks = (n: number) => (
+    <>
+      <b style={{ color: TXT }}>{n}</b> <span style={{ color: DIM }}>tk</span>
+    </>
+  );
 
   /**
    * Le panneau LIVE : les positions d'abord, puis ce qui peut être posé, puis
@@ -536,6 +572,12 @@ export default function TradingPlan({
     // ---- À poser maintenant : les zones à portée, et ce que le journal en a fait ----
     const aPoser = statuts.filter((s) => s.rang === 0 && !s.ordre && s.ticks <= MARGE_TICKS);
     const prets = proposes.filter((o) => pairOf(o.symbol));
+    // Ce que compte la bande de pastilles : une zone à portée pendant sa
+    // fenêtre se pose, hors fenêtre elle attend — et c'est une news ou une
+    // heure écartée qui ferme la fenêtre, jamais la distance.
+    const dansSaFenetre = (sym: string) => (windows[sym] ?? []).some(([a2, b2]) => now >= a2 && now < b2);
+    const posables = prets.length + aPoser.filter((s) => dansSaFenetre(s.p.symbol)).length;
+    const bloquees = aPoser.filter((s) => !dansSaFenetre(s.p.symbol)).length;
     if (aPoser.length || prets.length) {
       blocs.push(section(`À POSER MAINTENANT · PRIX À MOINS DE ${MARGE_TICKS} TK`, GAIN));
       blocs.push(
@@ -558,7 +600,8 @@ export default function TradingPlan({
          * et retirer le bouton — une zone à portée affichée en vert pendant un
          * blackout est une invitation à enfreindre le plan.
          */
-        const ouverte = (windows[s.p.symbol] ?? []).some(([a2, b2]) => now >= a2 && now < b2);
+        const fenetre = (windows[s.p.symbol] ?? []).find(([a2, b2]) => now >= a2 && now < b2);
+        const ouverte = !!fenetre;
         const apres = (windows[s.p.symbol] ?? []).find(([a2]) => a2 > now);
         const news = blocksFor(s.p.symbol, blocking).find((n) => n.at - BLACKOUT_MS <= now && now < n.at + afterMs(n));
         blocs.push(
@@ -569,15 +612,28 @@ export default function TradingPlan({
                 <span style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                   <span style={{ color: TXT, fontWeight: 700 }}>zone {s.zone}</span>
                   <span style={{ fontWeight: 700, fontSize: 14, color: ouverte ? GAIN : LOSS }}>à {s.ticks} tk</span>
-                  <span style={{ marginLeft: "auto" }}>
-                    {ouverte
-                      ? jauge(100 - (s.ticks / MARGE_TICKS) * 70, GAIN)
-                      : etiquette("ATTENDRE", LOSS, "#FFF")}
+                  {/*
+                    L'étiquette ET la jauge, comme le gabarit : l'étiquette dit
+                    quoi faire, la jauge dit où en est le prix. N'afficher que
+                    l'une des deux faisait disparaître la mesure au moment où
+                    elle compte le plus.
+                  */}
+                  <span style={{ marginLeft: "auto", display: "flex", flexDirection: "column", gap: 5, alignItems: "flex-end" }}>
+                    {ouverte ? etiquette("● À POSER", GAIN) : etiquette("ATTENDRE", LOSS, "#FFF")}
+                    {jauge(100 - (s.ticks / MARGE_TICKS) * 70, ouverte ? GAIN : "#666")}
                   </span>
                 </span>
-                {!ouverte && (
-                  <span style={{ display: "block", fontSize: 11, marginTop: 4, color: LOSS }}>
-                    {news ? `${news.currency} ${news.title} : ` : ""}
+                {/*
+                  Jusqu'à quand c'est posable, ou à partir de quand : la ligne
+                  en gras du gabarit, verte quand la fenêtre est ouverte.
+                */}
+                {ouverte ? (
+                  <span style={{ display: "block", fontSize: 11.5, fontWeight: 700, marginTop: 7, color: GAIN }}>
+                    ✓ Posable jusqu&apos;à {ctClock(fenetre[1])} CT · {berClock(fenetre[1])} BER ({windowEndReason(s.p, fenetre[1], day, blocking)})
+                  </span>
+                ) : (
+                  <span style={{ display: "block", fontSize: 11.5, fontWeight: 700, marginTop: 7, color: LOSS }}>
+                    ⚠ {news ? `${news.currency} ${news.title} : ` : ""}
                     {apres ? `pas d'ordre avant ${ctClock(apres[0])} CT · ${berClock(apres[0])} BER` : "plus de fenêtre aujourd'hui"}
                   </span>
                 )}
@@ -606,39 +662,93 @@ export default function TradingPlan({
     // ---- Ordres posés, chez le courtier ----
     const chezLeCourtier = posed.filter((o) => o.day === day && pairOf(o.symbol));
     if (chezLeCourtier.length) {
-      blocs.push(section(dayOver ? "ORDRES POSÉS · À RETIRER" : "ORDRES POSÉS", dayOver ? LOSS : DIM));
+      blocs.push(section(dayOver ? "ORDRES POSÉS · À RETIRER" : "ORDRES POSÉS", dayOver ? LOSS : FAINT));
       for (const o of chezLeCourtier) blocs.push(<div key={`pose${o.id}`}>{carteOrdre(o)}</div>);
     }
 
     // ---- Ce qui ne se fera pas, ou pas maintenant ----
-    const petit = (titre: string, couleur: string, lignes: React.ReactNode) => {
-      blocs.push(section(titre, couleur));
-      blocs.push(
-        <div key={`p${titre}`} style={{ padding: "0 10px 8px", fontSize: 11.5, color: "#F0F0F0", lineHeight: 1.5 }}>
-          {lignes}
-        </div>
-      );
-    };
+    // Une rangée par paire, comme le gabarit : un titre de rubrique, puis les
+    // paires l'une sous l'autre avec leur jauge.
     const attente = par(1).filter((s) => s.attente);
-    if (attente.length) petit("TOUCHÉES HORS FENÊTRE · EN ATTENTE DE RÉARMEMENT", ORANGE, attente.map((s) => `${s.p.symbol} ${s.zone} (${s.attente})`).join(" · "));
+    if (attente.length) {
+      blocs.push(section("TOUCHÉES HORS FENÊTRE · EN ATTENTE DE RÉARMEMENT", ORANGE));
+      for (const s of attente)
+        blocs.push(
+          rangee(
+            `att${s.p.symbol}`,
+            s.p.symbol,
+            <>
+              <span style={{ color: ORANGE, fontWeight: 700 }}>zone {s.zone}</span>
+              <span style={{ color: DIM, fontSize: 11, marginLeft: 10 }}>éloignée de {s.attente}</span>
+            </>,
+            // La jauge se remplit vers le réarmement : à 30 ticks, la zone
+            // repart. C'est une attente qui progresse, donc elle se montre.
+            s.ecart !== null ? jauge((s.ecart / REARME_TICKS) * 100, ORANGE) : undefined
+          )
+        );
+    }
     const skip = par(3);
-    if (skip.length) petit(`SKIP AUJOURD'HUI · OUVERT À MOINS DE ${ECART_OUVERTURE_TICKS} TK DE LA ZONE`, DIM, skip.map((s) => `${s.p.symbol} ${s.zone}`).join(" · "));
-    if (potentiels.length)
-      petit(
-        "POURRAIT ATTEINDRE LA ZONE AUJOURD'HUI",
-        ORANGE,
-        potentiels.map((s) => `${s.p.symbol} ${s.zone} à ${s.ticks} tk (séance typique ${amplitudes[s.p.symbol]})`).join(" · ")
-      );
-    if (horsPortee.length)
-      petit("LOIN · HORS DE PORTÉE AUJOURD'HUI", DIM, horsPortee.map((s) => `${s.p.symbol} ${s.ticks} tk${amplitudes[s.p.symbol] ? ` pour ${amplitudes[s.p.symbol]} de séance` : ""}`).join(" · "));
+    if (skip.length) {
+      blocs.push(section(`SKIP AUJOURD'HUI · OUVERT À MOINS DE ${ECART_OUVERTURE_TICKS} TK DE LA ZONE`, FAINT));
+      for (const s of skip)
+        blocs.push(
+          rangee(
+            `skip${s.p.symbol}`,
+            s.p.symbol,
+            <>
+              <span style={{ fontSize: 10.5, fontWeight: 700, padding: "1px 6px", border: "1px solid #555", color: "#AAA" }}>SKIP</span>
+              <span style={{ color: TXT, fontWeight: 500, marginLeft: 6 }}>{s.zone}</span>
+            </>,
+            <span style={{ color: DIM, fontSize: 11 }}>ouvert à &lt; {ECART_OUVERTURE_TICKS} tk</span>,
+            true
+          )
+        );
+    }
+    if (potentiels.length) {
+      blocs.push(section("POURRAIT ATTEINDRE LA ZONE AUJOURD'HUI", ORANGE));
+      for (const s of potentiels)
+        blocs.push(
+          rangee(
+            `pot${s.p.symbol}`,
+            s.p.symbol,
+            <>
+              {enTicks(s.ticks)}
+              <span style={{ color: DIM, fontSize: 11, marginLeft: 12 }}>mouv. moyen restant ~{amplitudes[s.p.symbol]} tk</span>
+            </>,
+            // Plus la barre est pleine, plus la distance mange la séance
+            // typique : à 100 %, il faudrait une journée entière.
+            jauge((s.ticks / (amplitudes[s.p.symbol] || 1)) * 100, ORANGE)
+          )
+        );
+    }
+    if (horsPortee.length) {
+      blocs.push(section("LOIN · HORS DE PORTÉE AUJOURD'HUI", FAINT));
+      for (const s of horsPortee)
+        blocs.push(
+          rangee(
+            `loin${s.p.symbol}`,
+            s.p.symbol,
+            <>
+              {enTicks(s.ticks)}
+              {amplitudes[s.p.symbol] ? <span style={{ color: DIM, fontSize: 11, marginLeft: 12 }}>pour {amplitudes[s.p.symbol]} tk de séance</span> : null}
+            </>,
+            // L'échelle du gabarit : la barre se vide à mesure qu'on s'éloigne.
+            jauge(100 - (s.ticks / 600) * 100, "#555")
+          )
+        );
+    }
     const finis = orders.filter((o) => (o.status === "closed" && o.day === day) || (o.status === "cancelled" && o.day === day));
     if (finis.length) {
-      blocs.push(section(`FINI AUJOURD'HUI · ${money(dayPnl)}`, DIM));
+      blocs.push(section(`FINI AUJOURD'HUI · ${money(dayPnl)}`, FAINT));
       for (const o of finis) blocs.push(<div key={`fini${o.id}`}>{carteOrdre(o)}</div>);
     }
 
     const dormants = [...par(4), ...par(5)];
-    if (dormants.length) petit("RIEN À EN TIRER", DIM, dormants.map((s) => `${s.p.symbol} : ${s.dormant}`).join(" · "));
+    if (dormants.length) {
+      blocs.push(section("RIEN À EN TIRER", FAINT));
+      // Pas de jauge : il n'y a rien à mesurer, seulement une raison à lire.
+      for (const s of dormants) blocs.push(rangee(`dor${s.p.symbol}`, s.p.symbol, <span style={{ color: DIM }}>{s.dormant}</span>, undefined, true));
+    }
 
     return (
       <div style={{ display: "flex", flexDirection: "column", fontSize: compact ? 12 : 12.5 }}>
@@ -651,6 +761,33 @@ export default function TradingPlan({
             </span>
           </div>
         )}
+        {/*
+          La bande de pastilles du gabarit : combien de paires dans chaque
+          état, avant de lire le détail. C'est ce qui dit en une ligne s'il y a
+          quelque chose à faire, et elle manquait.
+        */}
+        {(() => {
+          const pastilles: [number, string, React.CSSProperties][] = [
+            [enPosition.length, "EN POSITION", { color: GAIN, borderColor: GAIN }],
+            [posables, "À POSER", { background: GAIN, color: "#000", borderColor: GAIN }],
+            [bloquees, "BLOQUÉ NEWS", { color: LOSS, borderColor: LOSS }],
+            [chezLeCourtier.length, chezLeCourtier.length > 1 ? "POSÉS" : "POSÉ", { background: BUY, color: "#000", borderColor: BUY }],
+            [skip.length, "SKIP", { color: "#AAA", borderColor: "#555" }],
+            [potentiels.length, potentiels.length > 1 ? "ATTEIGNABLES" : "ATTEIGNABLE", { color: ORANGE, borderColor: ORANGE }],
+            [horsPortee.length, "LOIN", { color: "#777", borderColor: "#333" }],
+          ];
+          const vues = pastilles.filter(([n]) => n > 0);
+          if (!vues.length) return null;
+          return (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, padding: "8px 10px", borderBottom: "1px solid #1F1F1F" }}>
+              {vues.map(([n, l, s]) => (
+                <span key={l} style={{ fontSize: 11, fontWeight: 700, padding: "1px 7px", whiteSpace: "nowrap", borderWidth: 1, borderStyle: "solid", ...s }}>
+                  {n} {l}
+                </span>
+              ))}
+            </div>
+          );
+        })()}
         {blocs.length ? blocs : <span style={{ color: DIM, padding: "12px 10px" }}>Aucune paire à portée, rien en position.</span>}
       </div>
     );
@@ -869,12 +1006,20 @@ export default function TradingPlan({
     const p = pairOf(o.symbol);
     const q = quotes[o.symbol];
     if (!p || !q || q.perimee) return null;
-    const ticks = Math.round((o.entry - q.price) / p.tick);
+    const ticks = Math.abs(Math.round((o.entry - q.price) / p.tick));
     return {
-      texte: `${px(q.price, o.symbol)} · à ${Math.abs(ticks)} ticks de ton entrée · il y a ${depuis(q.age)}`,
-      couleur: Math.abs(ticks) <= p.sl ? GAIN : "#A8A8A8",
+      ticks,
+      texte: `${px(q.price, o.symbol)} · à ${ticks} ticks de ton entrée · il y a ${depuis(q.age)}`,
+      couleur: ticks <= p.sl ? GAIN : "#A8A8A8",
     };
   };
+
+  /**
+   * Le prix est sur le point de toucher l'entrée. Le seuil du gabarit, et il
+   * est volontairement bas : à cinq ticks, la cotation différée de dix minutes
+   * a probablement déjà été dépassée dans VolFix.
+   */
+  const IMMINENT_TK = 5;
 
   /**
    * La carte d'un ordre : en-tête, prix, distance, état et boutons.
@@ -1040,10 +1185,24 @@ export default function TradingPlan({
                   );
                 })()}
 
+                {/*
+                  La distance à l'entrée, et la jauge du gabarit à côté : le
+                  chiffre dit combien, la barre dit à quel point, et c'est la
+                  barre qu'on voit en survolant la colonne. Pleine et orange
+                  quand l'entrée est à portée immédiate.
+                */}
                 {(st === "proposed" || st === "pending") &&
                   (() => {
                     const d = distanceOrdre(o);
-                    return d ? <div style={{ fontSize: 11, marginTop: 5, color: d.couleur }}>{d.texte}</div> : null;
+                    if (!d) return null;
+                    const imminent = d.ticks <= IMMINENT_TK;
+                    return (
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 5, flexWrap: "wrap" }}>
+                        <span style={{ fontSize: 11, color: imminent ? ORANGE : d.couleur, fontWeight: imminent ? 700 : 400 }}>{d.texte}</span>
+                        {jauge(imminent ? 95 : 100 - d.ticks, imminent ? ORANGE : st === "pending" ? BUY : GAIN)}
+                        {imminent && etiquette("● IMMINENT", ORANGE)}
+                      </div>
+                    );
                   })()}
 
                 {st === "proposed" && (
