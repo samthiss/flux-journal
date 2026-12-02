@@ -66,10 +66,19 @@ qui étaient des cases de checklist, cochées à la main :
 
 - **Zone à moins de 15 ticks de l'ouverture de 17h : écartée pour la journée.**
   La séance a commencé dessus, il n'y a pas eu d'approche.
-- **Zone touchée hors fenêtre — la nuit, une heure écartée, une news : en
-  attente jusqu'à 30 ticks d'éloignement.** Le mouvement a eu lieu là où le
-  plan ne pouvait pas le prendre. Les passages DANS une fenêtre ne comptent
-  pas : un ordre y aurait été rempli.
+- **Zone touchée — la nuit, une heure écartée, une news : en attente jusqu'à
+  30 ticks d'éloignement.** Le mouvement a eu lieu là où le plan ne pouvait pas
+  le prendre. **Depuis le 02.12.2026, les passages DANS une fenêtre comptent
+  aussi**, mais seulement quand le prix a traversé le **prix de l'ordre** — là
+  le trade existe, qu'il soit passé par le journal ou à la main dans VolFix.
+  Ils étaient exclus au motif qu'« un ordre y aurait été rempli et la paire
+  serait finie pour la journée » : les deux règles supposent que le journal
+  détient l'ordre, et un trade pris à la main n'y est connu de personne. La
+  zone restait donc jouable et l'alerte d'approche se redéclenchait au retour
+  du prix (constaté sur ZW). Le seuil est le prix de l'ordre et non la ligne,
+  parce que sur ZS l'ordre attend 7 ticks au-delà : le prix peut toucher la
+  ligne sans que le trade existe, et le plan dit alors que l'ordre reste posé
+  sur la même touche.
 
 Les deux se lisent dans les bougies d'une minute de Yahoo, qui remontent à
 cinq jours. La pose automatique les respecte, et le plan les affiche —

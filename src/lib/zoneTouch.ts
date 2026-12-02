@@ -1,5 +1,5 @@
 /**
- * Les zones que le prix a déjà travaillées hors des fenêtres d'ordres.
+ * Les zones que le prix a déjà travaillées aujourd'hui.
  *
  * Règle du plan, tenue à la main jusqu'ici : **une zone touchée la nuit, à une
  * heure écartée ou pendant une news ne redevient jouable qu'après un
@@ -7,10 +7,21 @@
  * zone sans que le plan puisse en profiter, et entrer après coup n'est pas ce
  * que le backtest a compté.
  *
- * Seuls les passages HORS fenêtre comptent, et c'est le trader qui l'a tranché
- * le 30.11.2026 : dans une fenêtre, un ordre aurait été rempli, et la paire
- * serait finie pour la journée par une autre règle. Compter ces passages-là
- * écarterait des zones que le plan autorise.
+ * Les passages DANS une fenêtre comptent aussi, mais seulement quand le prix a
+ * traversé le **prix de l'ordre** — c'est-à-dire quand l'ordre du plan aurait
+ * été rempli. Le 30.11.2026 ils avaient été exclus, avec cette raison : dans
+ * une fenêtre un ordre aurait été rempli, et la paire serait finie pour la
+ * journée par une autre règle. Les deux règles supposent que **le journal
+ * détient l'ordre**. Un trade pris à la main dans VolFix n'est connu de
+ * personne ici : ni la règle d'un trade par jour ni celle de l'ordre déjà posé
+ * ne s'appliquent, et la zone restait jouable alors que le plan la considère
+ * consommée — d'où une alerte d'approche sur une zone déjà travaillée
+ * (constaté sur ZW le 02.12.2026).
+ *
+ * Le seuil est le prix de l'ordre et non le niveau, parce que c'est lui qui
+ * remplit : sur ZS l'ordre attend 7 ticks au-delà de la ligne, donc le prix
+ * peut toucher la ligne sans que le trade existe — et le plan dit alors que
+ * l'ordre reste posé sur la même touche.
  *
  * Le relevé est **incrémental** : `SessionOpen.seenUpTo` dit jusqu'où les
  * bougies ont été dépouillées, et seul le nouveau est traité. Redemander deux
@@ -23,7 +34,7 @@
  * inventer une exclusion ferait manquer un trade du plan en silence.
  */
 import { prisma } from "@/lib/prisma";
-import { REARME_TICKS, orderWindows, type Blocking, type PairPlan } from "@/lib/tradingPlan";
+import { REARME_TICKS, orderPrices, orderWindows, type Blocking, type PairPlan } from "@/lib/tradingPlan";
 import { debutDeSeance } from "@/lib/sessionOpen";
 
 /** Les symboles de Yahoo, les mêmes que pour les cotations. */
@@ -108,11 +119,24 @@ export async function releverZones(plans: PairPlan[], blocking: Blocking[], day:
 
     const fenetres = orderWindows(p, day, blocking);
     const parZone = new Map(etats.filter((e) => e.symbol === p.symbol).map((e) => [e.level, { lastTouchAt: e.lastTouchAt.getTime(), awayTicks: e.awayTicks }]));
+    // Les prix d'ordre de chaque zone, calculés une fois : c'est leur passage
+    // qui remplit, pas celui de la ligne.
+    const entrees = new Map(p.levels.map((L) => {
+      const px = orderPrices(p, L);
+      return [L, [px.buy.entry, px.sell.entry]] as const;
+    }));
 
     for (const c of b) {
       const dehors = !dansUneFenetre(fenetres, c.t);
       for (const L of p.levels) {
-        const touche = dehors && c.l <= L && L <= c.h;
+        // Hors fenêtre, le passage du prix sur la ligne suffit : le plan ne
+        // pouvait pas en profiter. Dans la fenêtre, il faut que le prix de
+        // l'ordre ait été traversé — alors le trade existe, qu'il soit passé
+        // par le journal ou à la main.
+        const [achat, vente] = entrees.get(L)!;
+        const touche = dehors
+          ? c.l <= L && L <= c.h
+          : (c.l <= achat && achat <= c.h) || (c.l <= vente && vente <= c.h);
         if (touche) {
           // Une nouvelle touche remet l'éloignement à zéro : c'est le dernier
           // passage qui compte, pas le premier.
