@@ -122,6 +122,107 @@ export function chargerTrades(source: string, tick: number): Compteurs {
 }
 
 /**
+ * Le volume par tick, minute par minute, sur une fenêtre de temps.
+ *
+ * Ce que les bougies ne peuvent pas donner : `<SYM>.vol.bin` ne garde qu'un
+ * total par minute, et le répartir sur la fourchette de la minute serait une
+ * invention. Ici chaque transaction est comptée à son prix.
+ *
+ * La fenêtre est obligatoire parce qu'une année entière au tick et à la minute
+ * ne tient pas en mémoire : un an de 6E, c'est 370 000 minutes et plusieurs
+ * centaines de prix par minute.
+ *
+ * Rend, par minute (en ms), le volume à chaque index de tick.
+ */
+export function footprint(source: string, tick: number, de: number, a: number): Map<number, Map<number, number>> {
+  const brut = chargerTradesBrut(source, (t) => t >= de && t <= a);
+  // Le contrat le plus échangé de la fenêtre : aux jours de roll, mélanger
+  // deux échéances empilerait des prix qui n'ont rien à voir.
+  const parContrat = new Map<string, number>();
+  for (const l of brut) parContrat.set(l.contrat, (parContrat.get(l.contrat) ?? 0) + l.taille);
+  let tete = "";
+  for (const [c, v] of parContrat) if (v > (parContrat.get(tete) ?? -1)) tete = c;
+
+  const out = new Map<number, Map<number, number>>();
+  for (const l of brut) {
+    if (l.contrat !== tete) continue;
+    const min = Math.floor(l.t / 60000) * 60000;
+    let m = out.get(min);
+    if (!m) out.set(min, (m = new Map()));
+    const k = Math.round(l.prix / tick);
+    m.set(k, (m.get(k) ?? 0) + l.taille);
+  }
+  return out;
+}
+
+/** Une transaction retenue : ce dont le footprint a besoin, rien de plus. */
+type Transaction = { t: number; prix: number; taille: number; contrat: string };
+
+/**
+ * Les transactions d'une archive qui passent le filtre, sans agrégation.
+ *
+ * Le filtre est appliqué à la lecture et non après : c'est lui qui rend la
+ * chose possible en mémoire.
+ */
+function chargerTradesBrut(source: string, garder: (t: number) => boolean): Transaction[] {
+  const chemin = path.isAbsolute(source) ? source : path.join(DOWNLOADS, source);
+  const out: Transaction[] = [];
+  const lire = (texte: string) => {
+    const saut = texte.indexOf("\n");
+    const entete = texte.slice(0, saut < 0 ? texte.length : saut).replace(/^﻿/, "").trim().toLowerCase().split(",");
+    const col = (n: string) => entete.indexOf(n);
+    const iT = ["ts_event", "ts_recv", "timestamp", "time"].map(col).find((i) => i >= 0) ?? -1;
+    const iP = col("price");
+    const iV = col("size") >= 0 ? col("size") : col("volume");
+    const iS = col("symbol");
+    const iA = col("action");
+    if (iT < 0 || iP < 0 || iS < 0) throw new Error(`Colonnes manquantes : ${entete.join(", ")}`);
+    let echelle = 0;
+    let pos = saut < 0 ? texte.length : saut + 1;
+    while (pos < texte.length) {
+      let fin = texte.indexOf("\n", pos);
+      if (fin < 0) fin = texte.length;
+      const ligne = texte.slice(pos, fin);
+      pos = fin + 1;
+      if (ligne.length < 5) continue;
+      const f = ligne.split(",");
+      if (iA >= 0 && f[iA] !== "T") continue;
+      const contrat = f[iS];
+      if (!contrat || contrat.includes("-") || contrat.includes(" ")) continue;
+      const brutPrix = f[iP];
+      if (echelle === 0) echelle = !brutPrix.includes(".") && Math.abs(Number(brutPrix)) > 1e6 ? 1e-9 : 1;
+      const prix = Number(brutPrix) * echelle;
+      if (!Number.isFinite(prix) || prix <= 0) continue;
+      const ts = f[iT];
+      const t = /^\d+$/.test(ts)
+        ? ts.length >= 16
+          ? Number(ts.slice(0, -6))
+          : ts.length >= 13
+            ? Number(ts)
+            : Number(ts) * 1000
+        : Date.parse(ts.replace(" ", "T").replace(/\.(\d{3})\d*/, ".$1"));
+      if (!Number.isFinite(t) || !garder(t)) continue;
+      const taille = iV >= 0 ? Number(f[iV]) || 0 : 1;
+      if (taille <= 0) continue;
+      out.push({ t, prix, taille, contrat });
+    }
+  };
+  if (chemin.endsWith(".zip")) {
+    const liste = execFileSync("unzip", ["-Z1", chemin], { maxBuffer: 1e7 })
+      .toString()
+      .split("\n")
+      .filter((f) => f.endsWith(".trades.csv"))
+      .sort();
+    for (const f of liste) lire(execFileSync("unzip", ["-p", chemin, f], { maxBuffer: 2e9 }).toString());
+  } else {
+    for (const f of readdirSync(chemin).filter((f) => f.endsWith(".trades.csv")).sort()) {
+      lire(readFileSync(path.join(chemin, f), "utf8"));
+    }
+  }
+  return out;
+}
+
+/**
  * Le contrat de tête de chaque jour calendaire : celui qui a le plus échangé,
  * comme le parseur du journal le choisit. Aux jours de roll, c'est ce qui
  * évite de mélanger deux échéances dans un même profil.
