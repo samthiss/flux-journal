@@ -438,10 +438,25 @@ model ZoneTouch {
   /** Le jour de séance de Chicago, YYYY-MM-DD. */
   day         String
   level       Float
-  /** Le dernier passage hors fenêtre. */
+  /** Le dernier passage du prix sur la zone, dans la fenêtre ou hors d'elle. */
   lastTouchAt DateTime
-  /** L'éloignement maximum depuis ce passage, en ticks. */
+  /**
+   * La progression vers le réarmement, en ticks : le meilleur éloignement
+   * obtenu depuis la touche, bord le plus proche de la bougie. **N'affiche
+   * que la progression** — c'est `arme` qui décide si la zone est jouable.
+   */
   awayTicks   Float
+  /**
+   * Le côté armé : 1 pour un achat, −1 pour une vente, 0 pas armé.
+   *
+   * La règle du moteur, et depuis le 03.12.2026 celle de l'appli aussi : une
+   * bougie entièrement à 30 ticks au-dessus de la ligne arme un achat, en
+   * dessous une vente, et chaque touche remet à 0. Avant, l'appli ne gardait
+   * que `awayTicks` sans mémoire du côté, et déclarait jouable une ligne qui
+   * venait d'être traversée : 452 séances par an où elle aurait posé un ordre
+   * que le backtest refuse. Voir src/lib/zoneArm.ts.
+   */
+  arme        Int      @default(0)
 
   @@id([symbol, day, level])
 }

@@ -134,9 +134,22 @@ export function ecarteeParLOuverture(ouverture: number | undefined, niveau: numb
   return Math.abs(ouverture - niveau) / tick < ECART_OUVERTURE_TICKS;
 }
 
-/** La zone a-t-elle été travaillée sans que le prix s'en éloigne depuis ? */
-export function consommee(ecart: number | undefined): boolean {
-  return ecart !== undefined && ecart < REARME_TICKS;
+/**
+ * La zone a-t-elle été travaillée sans réarmer depuis ?
+ *
+ * `arme` est le côté armé relevé dans les bougies : 1 achat, −1 vente, 0 pas
+ * armé (voir `zoneArm`). **`undefined` veut dire « pas de relevé »**, et alors
+ * rien n'est écarté — c'est la règle du journal : rater une exclusion ne pose
+ * qu'un ordre que le trader voit, l'inventer ferait manquer un trade en
+ * silence.
+ *
+ * Avant le 03.12.2026 la décision se prenait sur une distance maximale sans
+ * mémoire du côté, et déclarait jouable une ligne qui venait d'être
+ * traversée : 452 séances par an où l'appli aurait posé un ordre que le
+ * backtest refuse.
+ */
+export function consommee(arme: number | undefined): boolean {
+  return arme !== undefined && arme === 0;
 }
 
 /** The order prices on a level: entry, stop and targets, for a buy and a sell. */

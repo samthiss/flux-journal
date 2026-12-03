@@ -31,6 +31,7 @@
 import { bars } from "@/lib/databento/load";
 import { CONTRACTS } from "@/lib/contracts";
 import { MARGE_TICKS, REARME_TICKS } from "@/lib/tradingPlan";
+import { ETAT_NEUF, avancer, jouable } from "@/lib/zoneArm";
 import { PAIRS } from "./pairs-table";
 
 type Barres = { t: Float64Array; o: Float64Array; h: Float64Array; l: Float64Array; c: Float64Array };
@@ -96,21 +97,18 @@ type Barres = { t: Float64Array; o: Float64Array; h: Float64Array; l: Float64Arr
       }
 
       /*
-        2. Le modèle de l'application : une touche remet l'éloignement à zéro,
-        l'éloignement est le maximum des deux côtés depuis, et la zone est
-        jouable dès qu'il atteint 30 ticks. La touche est comptée comme dans
-        `releverZones` : le passage du prix sur la ligne.
+        2. Le modèle de l'application, pris dans `src/lib/zoneArm.ts` — le
+        module que `releverZones` utilise. La comparaison n'est donc pas
+        circulaire : on confronte le code qui tourne en production à celui du
+        moteur, et la touche est donnée comme le moteur la définit.
       */
       const appJouable = new Uint8Array(b.t.length);
-      let away = Infinity;
+      let etat = ETAT_NEUF;
       for (let i = 0; i < b.t.length; i++) {
-        const lo = b.l[i], hi = b.h[i];
-        if (lo <= L && L <= hi) away = 0;
-        else {
-          const loin = Math.max(Math.abs(hi - L), Math.abs(lo - L)) / tick;
-          if (loin > away) away = loin;
-        }
-        appJouable[i] = away >= REARME_TICKS ? 1 : 0;
+        const c = { t: b.t[i], h: b.h[i], l: b.l[i] };
+        const touche = etat.arme === 1 ? c.l <= L + reach + eps : etat.arme === -1 ? c.h >= L - reach - eps : false;
+        etat = avancer(etat, c, L, tick, REARME_TICKS, touche);
+        appJouable[i] = jouable(etat) ? 1 : 0;
       }
 
       /*

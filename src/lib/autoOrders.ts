@@ -33,6 +33,7 @@ import { BLACKOUT_MS, COTATION_MAX_MIN, MARGE_TICKS, RESTE_MIN, afterMs, blocksF
 import { fmtPrice } from "@/lib/databento/format";
 import { noterEvenement } from "@/lib/planEvents";
 import { LOTS_BASE, lotsPour } from "@/lib/planSize";
+import { sensDe, type Arme } from "@/lib/zoneArm";
 import { couleurDuNiveau, NOMS } from "@/lib/lineColors";
 import { couleursDesNiveaux } from "@/lib/planData";
 import { ouvertures } from "@/lib/sessionOpen";
@@ -91,7 +92,7 @@ export async function posesAutomatiques(now: number, plans: PairPlan[], blocking
      * éloigné de 30 ticks : entrer après coup n'est pas ce que le backtest a
      * compté.
      */
-    if (consommee(touchees[c.symbol]?.[proche.niveau]?.awayTicks)) continue;
+    if (consommee(touchees[c.symbol]?.[proche.niveau]?.arme)) continue;
     /**
      * Une ligne déjà travaillée aujourd'hui, même annulée, ne se repose pas —
      * sauf si c'est une news qui a fait retirer l'ordre. Ce retrait-là est une
@@ -101,12 +102,19 @@ export async function posesAutomatiques(now: number, plans: PairPlan[], blocking
     const pause = (o: { status: string; cancelReason: string | null }) => o.status === "cancelled" && o.cancelReason === RAISON_NEWS;
     if (siens.some((o) => Math.abs(o.level - proche.niveau) < p.tick / 2 && !pause(o))) continue;
 
-    /**
-     * Le sens vient du côté d'où le prix arrive, comme le backtest le compte :
-     * une ligne au-dessus du prix est une résistance, on y vend ; en dessous,
-     * un support, on y achète.
-     */
-    const side: "Long" | "Short" = proche.ticks > 0 ? "Short" : "Long";
+    /*
+      Le sens vient de l'ARMEMENT quand la zone a été relevée : c'est lui qui
+      porte le côté d'où le prix s'est éloigné, et c'est ce que le backtest
+      compte comme sens de la touche. Sans relevé, il se déduit de la position
+      du prix — une ligne au-dessus de lui est une résistance, on y vend ; en
+      dessous, un support, on y achète.
+
+      Les deux s'accordent dans le cas simple. Ils divergent après un
+      aller-retour, et c'est l'armement qui a raison : une ligne traversée
+      change de côté au lieu de se rejouer.
+    */
+    const arme = touchees[c.symbol]?.[proche.niveau]?.arme;
+    const side: "Long" | "Short" = sensDe({ arme: (arme ?? 0) as Arme }) ?? (proche.ticks > 0 ? "Short" : "Long");
     const px = orderPrices(p, proche.niveau)[side === "Long" ? "buy" : "sell"];
     // La couleur est celle du NIVEAU, décidée bien avant l'ordre : celui-ci
     // part dans les vingt secondes, et un trait qu'on découvrirait à ce

@@ -191,7 +191,7 @@ export async function remindersTick(now = Date.now()) {
        * finit par rendre toutes les alertes suspectes.
        */
       if (ecarteeParLOuverture(ouv[c.symbol]?.price, proche.niveau, p.tick)) continue;
-      if (consommee(touch[c.symbol]?.[proche.niveau]?.awayTicks)) continue;
+      if (consommee(touch[c.symbol]?.[proche.niveau]?.arme)) continue;
 
       await noterEvenement({
         day,

@@ -36,6 +36,7 @@
 import { prisma } from "@/lib/prisma";
 import { REARME_TICKS, orderPrices, orderWindows, type Blocking, type PairPlan } from "@/lib/tradingPlan";
 import { debutDeSeance } from "@/lib/sessionOpen";
+import { avancer, type Arme, type EtatZone } from "@/lib/zoneArm";
 
 /** Les symboles de Yahoo, les mêmes que pour les cotations. */
 const YAHOO: Record<string, string> = {
@@ -140,7 +141,14 @@ export async function releverZones(plans: PairPlan[], blocking: Blocking[], day:
     }
 
     const fenetres = orderWindows(p, day, blocking);
-    const parZone = new Map(etats.filter((e) => e.symbol === p.symbol).map((e) => [e.level, { lastTouchAt: e.lastTouchAt.getTime(), awayTicks: e.awayTicks }]));
+    const parZone = new Map<number, EtatZone>(
+      etats
+        .filter((e) => e.symbol === p.symbol)
+        .map((e) => [
+          e.level,
+          { arme: (e.arme === 1 ? 1 : e.arme === -1 ? -1 : 0) as Arme, progres: e.awayTicks, dernierePoussee: e.lastTouchAt.getTime() },
+        ]),
+    );
     // Les prix d'ordre de chaque zone, calculés une fois : c'est leur passage
     // qui remplit, pas celui de la ligne.
     const entrees = new Map(p.levels.map((L) => {
@@ -151,36 +159,46 @@ export async function releverZones(plans: PairPlan[], blocking: Blocking[], day:
     for (const c of b) {
       const dehors = !dansUneFenetre(fenetres, c.t);
       for (const L of p.levels) {
-        // Hors fenêtre, le passage du prix sur la ligne suffit : le plan ne
-        // pouvait pas en profiter. Dans la fenêtre, il faut que le prix de
-        // l'ordre ait été traversé — alors le trade existe, qu'il soit passé
-        // par le journal ou à la main.
-        const [achat, vente] = entrees.get(L)!;
-        const touche = dehors
-          ? c.l <= L && L <= c.h
-          : (c.l <= achat && achat <= c.h) || (c.l <= vente && vente <= c.h);
-        if (touche) {
-          // Une nouvelle touche remet l'éloignement à zéro : c'est le dernier
-          // passage qui compte, pas le premier.
-          parZone.set(L, { lastTouchAt: c.t, awayTicks: 0 });
+        const e = parZone.get(L);
+        // Pas de ligne encore : rien n'a touché cette zone aujourd'hui, et
+        // « rien de relevé, rien d'écarté » — on ne commence à la suivre qu'à
+        // sa première touche, comme avant.
+        if (!e) {
+          const [a0, v0] = entrees.get(L)!;
+          const premiere = dehors ? c.l <= L && L <= c.h : (c.l <= a0 && a0 <= c.h) || (c.l <= v0 && v0 <= c.h);
+          if (premiere) parZone.set(L, { arme: 0, progres: 0, dernierePoussee: c.t });
           continue;
         }
-        const e = parZone.get(L);
-        if (!e || c.t <= e.lastTouchAt) continue;
-        // L'éloignement se mesure sur tout ce qui suit la touche, fenêtre ou
-        // non : un mouvement du prix est un mouvement du prix.
-        const loin = Math.max(Math.abs(c.h - L), Math.abs(c.l - L)) / p.tick;
-        if (loin > e.awayTicks) e.awayTicks = loin;
+        /*
+          Hors fenêtre, le passage du prix sur la ligne suffit : le plan ne
+          pouvait pas en profiter. Dans la fenêtre, il faut que le prix de
+          l'ORDRE ait été traversé — alors le trade existe, qu'il soit passé
+          par le journal ou à la main.
+
+          La touche n'est jugée que du côté armé, comme dans le moteur : armée
+          pour un achat, c'est le prix qui redescend sur l'entrée d'achat qui
+          compte.
+        */
+        const [achat, vente] = entrees.get(L)!;
+        const prix = e.arme === 1 ? achat : e.arme === -1 ? vente : null;
+        const touche =
+          prix === null
+            ? false
+            : dehors
+              ? c.l <= L && L <= c.h
+              : c.l <= prix && prix <= c.h;
+        parZone.set(L, avancer(e, c, L, p.tick, REARME_TICKS, touche));
       }
     }
 
     for (const [level, e] of parZone) {
+      const quand = new Date(e.dernierePoussee ?? b[0].t);
       await prisma.zoneTouch.upsert({
         where: { symbol_day_level: { symbol: p.symbol, day, level } },
-        create: { symbol: p.symbol, day, level, lastTouchAt: new Date(e.lastTouchAt), awayTicks: e.awayTicks },
-        update: { lastTouchAt: new Date(e.lastTouchAt), awayTicks: e.awayTicks },
+        create: { symbol: p.symbol, day, level, lastTouchAt: quand, awayTicks: e.progres, arme: e.arme },
+        update: { lastTouchAt: quand, awayTicks: e.progres, arme: e.arme },
       });
-      if (e.awayTicks < REARME_TICKS) dit.push(`${p.symbol} ${level} (${Math.round(e.awayTicks)} ticks)`);
+      if (!e.arme) dit.push(`${p.symbol} ${level} (${Math.round(e.progres)}/${REARME_TICKS} ticks)`);
     }
 
     await prisma.sessionOpen.updateMany({ where: { symbol: p.symbol, day }, data: { seenUpTo: new Date(b[b.length - 1].t) } });
@@ -190,10 +208,15 @@ export async function releverZones(plans: PairPlan[], blocking: Blocking[], day:
 }
 
 /** L'état des zones de la séance, par paire puis par niveau. */
-export async function zonesTouchees(day: string): Promise<Record<string, Record<number, { lastTouchAt: Date; awayTicks: number }>>> {
+export async function zonesTouchees(day: string): Promise<Record<string, Record<number, { lastTouchAt: Date; awayTicks: number; arme: Arme }>>> {
   const rows = await prisma.zoneTouch.findMany({ where: { day } });
-  const par: Record<string, Record<number, { lastTouchAt: Date; awayTicks: number }>> = {};
-  for (const r of rows) (par[r.symbol] ??= {})[r.level] = { lastTouchAt: r.lastTouchAt, awayTicks: r.awayTicks };
+  const par: Record<string, Record<number, { lastTouchAt: Date; awayTicks: number; arme: Arme }>> = {};
+  for (const r of rows)
+    (par[r.symbol] ??= {})[r.level] = {
+      lastTouchAt: r.lastTouchAt,
+      awayTicks: r.awayTicks,
+      arme: (r.arme === 1 ? 1 : r.arme === -1 ? -1 : 0) as Arme,
+    };
   return par;
 }
 

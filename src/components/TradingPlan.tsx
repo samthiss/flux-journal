@@ -264,11 +264,12 @@ export default function TradingPlan({
    * niveau — la nuit, à une heure écartée, ou pendant la fenêtre quand le prix
    * de l'ordre a été traversé.
    *
-   * `ecart` est l'éloignement en ticks depuis le dernier passage : sous 30, la
-   * zone est consommée pour la journée. Absente d'ici, une zone n'a pas été
-   * touchée — ou rien n'a pu être relevé, et alors rien n'est écarté.
+   * `arme` est le côté armé : 1 achat, −1 vente, **0 pas armé, donc la zone
+   * n'est pas jouable**. C'est lui qui décide. `ecart` n'est que la
+   * progression vers le réarmement, pour la jauge. Absente d'ici, une zone n'a
+   * pas été touchée — ou rien n'a pu être relevé, et alors rien n'est écarté.
    */
-  touchees: Record<string, Record<string, { ecart: number; at: string }>>;
+  touchees: Record<string, Record<string, { ecart: number; at: string; arme: number }>>;
   prefs: Prefs;
   /** What the server holds: the devices signed up, and the last reminders sent. */
   pushInfo: { devices: number; recent: { key: string; at: string }[] };
@@ -490,7 +491,7 @@ export default function TradingPlan({
     const usee = touchees[p.symbol]?.[String(L)];
 
     if (ecarteeParLOuverture(ouvertures[p.symbol], L, p.tick)) return { ...vide, rang: 3, zone, ticks };
-    if (consommee(usee?.ecart))
+    if (consommee(usee?.arme))
       return {
         ...vide, rang: 1, zone, ticks,
         attente: `${Math.round(usee!.ecart)}/${REARME_TICKS} ticks`,
@@ -897,7 +898,7 @@ export default function TradingPlan({
 
     const ecartee = ecarteeParLOuverture(ouvertures[p.symbol], L, p.tick);
     const usee = touchees[p.symbol]?.[String(L)];
-    const enAttente = !ecartee && consommee(usee?.ecart);
+    const enAttente = !ecartee && consommee(usee?.arme);
     const q = quotes[p.symbol];
     const ticks = q && !q.perimee ? Math.abs(Math.round((q.price - L) / p.tick)) : null;
     /*
@@ -1093,8 +1094,14 @@ export default function TradingPlan({
     // Et rien non plus sur une zone que les règles du jour ont écartée :
     // proposer de poser là contredirait le plan que la page applique.
     const hors =
-      ecarteeParLOuverture(ouvertures[p.symbol], q.niveau, p.tick) || consommee(touchees[p.symbol]?.[String(q.niveau)]?.ecart);
-    const side: "Long" | "Short" = q.ticks > 0 ? "Short" : "Long";
+      ecarteeParLOuverture(ouvertures[p.symbol], q.niveau, p.tick) || consommee(touchees[p.symbol]?.[String(q.niveau)]?.arme);
+    /*
+      Le sens vient de l'armement quand la zone a été relevée, comme pour la
+      pose automatique : une ligne traversée change de côté au lieu de se
+      rejouer. Sans relevé, il se déduit de la position du prix.
+    */
+    const armeIci = touchees[p.symbol]?.[String(q.niveau)]?.arme;
+    const side: "Long" | "Short" = armeIci === 1 ? "Long" : armeIci === -1 ? "Short" : q.ticks > 0 ? "Short" : "Long";
     return {
       texte: `${px(q.price, p.symbol)} · ${ecart} · il y a ${depuis(q.age)}`,
       couleur: Math.abs(q.ticks) <= p.sl ? GAIN : "#A8A8A8",
