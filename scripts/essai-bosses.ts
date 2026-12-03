@@ -67,6 +67,8 @@ const FRAIS = Number(process.env.FRAIS) || 4.5;
  * côté serait la pire des erreurs ici.
  */
 const SENS = Number(process.env.SENS) === -1 ? -1 : 1;
+/** DETAIL=5 imprime les 5 premiers setups en clair, pour voir ce qui est joué. */
+const DETAIL = Number(process.env.DETAIL) || 0;
 
 /** L'heure de Chicago de chaque bougie, décalage mesuré une fois par jour. */
 function heuresCT(t: Float64Array) {
@@ -159,6 +161,8 @@ function resume(nom: string, l: Essai[], tout: number, valeurTick: number, mois:
       identique. Un contrôle qui passerait par un autre code ne contrôlerait
       rien.
     */
+    let detailles = 0;
+    const dec = tick < 0.001 ? 5 : tick < 0.1 ? 4 : 2;
     const mesurer = (zonesDe: (relief: ReturnType<typeof montagnes>) => number[]): Essai[] => {
     const essais: Essai[] = [];
 
@@ -256,6 +260,19 @@ function resume(nom: string, l: Essai[], tout: number, valeurTick: number, mois:
           // Non résolu à la fin de la fenêtre : sorti au prix du moment.
           const fin = Math.min(borne.a, i + DUREE);
           const ticks = resolu ? (gagne ? tp1 : -sl) : ((b.c[fin] - L) * dir) / tick;
+          if (DETAIL && detailles < DETAIL) {
+            detailles++;
+            const quand = new Intl.DateTimeFormat("fr-FR", {
+              timeZone: "America/Chicago", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+            }).format(b.t[i]);
+            const seuilH = seuil.get(heures[i]) ?? NaN;
+            console.log(
+              `  ${quand} CT · zone ${L.toFixed(dec)} · le prix venait d'${avant >= L ? "en haut" : "en bas"} → ${dir === 1 ? "ACHAT" : "VENTE"}\n` +
+                `      volume de la minute ${v} contre un seuil de ${seuilH.toFixed(0)} → ${volFort ? "GROS VOLUME ✓" : "volume ordinaire ✗"}\n` +
+                `      VA du composite ${(valTk * tick).toFixed(dec)} – ${(vahTk * tick).toFixed(dec)} → ${horsVA ? "la zone est HORS VA ✓" : "la zone est dans la VA ✗"}\n` +
+                `      TP1 ${cibleTP.toFixed(dec)} · SL ${cibleSL.toFixed(dec)} → ${resolu ? (gagne ? "TP1 touché" : "SL touché") : "ni l'un ni l'autre"} · ${ticks.toFixed(1)} ticks`
+            );
+          }
           essais.push({ gagne, ticks, volFort, horsVA, t: b.t[i] });
         }
       }

@@ -12,24 +12,12 @@
  * NaN — il n'y a pas encore de moyenne, et c'est au lecteur de ne rien en
  * conclure.
  */
-import { existsSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { sessionDay } from "@/lib/databento/engine";
+import { serie } from "@/lib/databento/cache";
 import type { Bars } from "@/lib/databento/parse";
 
-const CACHE = path.join(tmpdir(), "flux-databento");
-
 /** Le volume par minute : horodatage → taille échangée. */
-export function volumes(symbol: string): Map<number, number> | null {
-  const f = path.join(CACHE, `${symbol}.vol.bin`);
-  if (!existsSync(f)) return null;
-  const a = new Float64Array(readFileSync(f).buffer.slice(0));
-  const n = a[0];
-  const m = new Map<number, number>();
-  for (let i = 0; i < n; i++) m.set(a[1 + i], a[1 + n + i]);
-  return m;
-}
+export const volumes = (symbol: string) => serie(symbol, "vol");
 
 /**
  * La VWAP de séance pour chaque bougie de `b`, ou `null` si le volume de la

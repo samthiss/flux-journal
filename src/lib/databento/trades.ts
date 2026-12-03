@@ -135,7 +135,10 @@ export function chargerTrades(source: string, tick: number): Compteurs {
  * Rend, par minute (en ms), le volume à chaque index de tick.
  */
 export function footprint(source: string, tick: number, de: number, a: number): Map<number, Map<number, number>> {
-  const brut = chargerTradesBrut(source, (t) => t >= de && t <= a);
+  const brut: { t: number; prix: number; taille: number; contrat: string }[] = [];
+  parcourirTrades(source, (t, prix, taille, contrat) => {
+    if (t >= de && t <= a) brut.push({ t, prix, taille, contrat });
+  });
   // Le contrat le plus échangé de la fenêtre : aux jours de roll, mélanger
   // deux échéances empilerait des prix qui n'ont rien à voir.
   const parContrat = new Map<string, number>();
@@ -155,18 +158,17 @@ export function footprint(source: string, tick: number, de: number, a: number): 
   return out;
 }
 
-/** Une transaction retenue : ce dont le footprint a besoin, rien de plus. */
-type Transaction = { t: number; prix: number; taille: number; contrat: string };
-
 /**
- * Les transactions d'une archive qui passent le filtre, sans agrégation.
+ * Parcourt les transactions d'une archive dans l'ordre, en appelant `cb` sur
+ * chacune. Rien n'est accumulé ici.
  *
- * Le filtre est appliqué à la lecture et non après : c'est lui qui rend la
- * chose possible en mémoire.
+ * C'est ce qui permet de traiter une année à mémoire constante : les fichiers
+ * Databento sont déjà triés par temps, donc un calcul qui n'a besoin que de la
+ * minute en cours — le prix le plus échangé de chaque minute, par exemple —
+ * n'a jamais à garder l'année entière.
  */
-function chargerTradesBrut(source: string, garder: (t: number) => boolean): Transaction[] {
+export function parcourirTrades(source: string, cb: (t: number, prix: number, taille: number, contrat: string) => void): void {
   const chemin = path.isAbsolute(source) ? source : path.join(DOWNLOADS, source);
-  const out: Transaction[] = [];
   const lire = (texte: string) => {
     const saut = texte.indexOf("\n");
     const entete = texte.slice(0, saut < 0 ? texte.length : saut).replace(/^﻿/, "").trim().toLowerCase().split(",");
@@ -201,10 +203,10 @@ function chargerTradesBrut(source: string, garder: (t: number) => boolean): Tran
             ? Number(ts)
             : Number(ts) * 1000
         : Date.parse(ts.replace(" ", "T").replace(/\.(\d{3})\d*/, ".$1"));
-      if (!Number.isFinite(t) || !garder(t)) continue;
+      if (!Number.isFinite(t)) continue;
       const taille = iV >= 0 ? Number(f[iV]) || 0 : 1;
       if (taille <= 0) continue;
-      out.push({ t, prix, taille, contrat });
+      cb(t, prix, taille, contrat);
     }
   };
   if (chemin.endsWith(".zip")) {
@@ -219,7 +221,6 @@ function chargerTradesBrut(source: string, garder: (t: number) => boolean): Tran
       lire(readFileSync(path.join(chemin, f), "utf8"));
     }
   }
-  return out;
 }
 
 /**
