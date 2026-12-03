@@ -240,6 +240,72 @@ export async function retirerPourNews(now: number, plans: PairPlan[], blocking: 
   return retires;
 }
 
+/** Ce que porte `cancelReason` d'un ordre retiré parce que sa zone est morte. */
+export const RAISON_ZONE = "Zone traversée : l'ordre ne vaut plus.";
+
+/**
+ * Retire les ordres dont la **zone a été consommée** depuis qu'ils ont été
+ * posés.
+ *
+ * Le manque que le trader a vu le 03.12.2026 : « le marché a traversé la zone
+ * jusqu'au SL puis est resté sous la zone », et l'ordre restait posé. La règle
+ * existait pourtant — `posesAutomatiques` refuse de créer un ordre sur une
+ * zone consommée (`consommee`) — mais rien ne retirait celui qui l'était déjà.
+ * Encore la même faute que le réarmement du matin : une règle du plan
+ * appliquée à un endroit et pas à l'autre.
+ *
+ * Pourquoi ça coûte : un ordre posé sur une ligne que le prix a traversée se
+ * remplit si le prix revient dessus, et c'est un trade que le backtest ne
+ * compte pas — la touche a consommé la zone, il faut 30 ticks d'écart pour
+ * qu'elle revive, et le sens aurait alors changé de côté.
+ *
+ * Le retrait est DÉFINITIF pour la journée, contrairement à celui des news :
+ * la raison n'est pas `RAISON_NEWS`, donc `posesAutomatiques` ne repose pas la
+ * ligne.
+ *
+ * **Deux conditions, et la seconde est indispensable.** La zone est consommée
+ * exactement quand le prix de l'ordre a été traversé — c'est-à-dire, chez le
+ * courtier, à la minute où l'ordre est REMPLI. Retirer là-dessus seul
+ * effacerait une position vivante, peut-être gagnante. On exige donc en plus
+ * que le prix soit maintenant **au-delà du SL** : à ce moment le trade est
+ * mort dans les deux lectures — soit il n'a jamais existé et l'ordre traîne,
+ * soit il a été rempli et stoppé, et « en attente » est faux de toute façon.
+ * S'il avait été rempli, `REMPLI QUAND MÊME` dans LIVE le rattrape.
+ *
+ * Une cotation périmée ne retire rien : annuler sur un prix d'il y a une heure
+ * serait pire que de ne rien faire.
+ */
+export async function retirerZonesMortes(now: number, day: string, plans: PairPlan[]): Promise<string[]> {
+  const ouverts = await prisma.planOrder.findMany({ where: { day, status: { in: ["pending", "proposed"] } } });
+  if (!ouverts.length) return [];
+  const [touchees, q] = await Promise.all([zonesTouchees(day), cotations()]);
+  const retires: string[] = [];
+  for (const o of ouverts) {
+    const p = plans.find((x) => x.symbol === o.symbol);
+    // Le prix du moment, et assez frais pour qu'on s'y fie.
+    const c = q.find((x) => x.symbol === o.symbol);
+    if (!c || ageMin(c, now) > COTATION_MAX_MIN) continue;
+    // Au-delà du SL : sous lui en achat, au-dessus en vente.
+    const auDelaDuSl = o.side === "Long" ? c.price <= o.sl : c.price >= o.sl;
+    if (!auDelaDuSl) continue;
+    // La zone de CET ordre, à un demi-tick près : le niveau de l'ordre vient
+    // du plan et celui du relevé de la liste des niveaux, mais comparer deux
+    // flottants à l'égalité exacte est une panne qui attend son jour.
+    const zone = Object.entries(touchees[o.symbol] ?? {}).find(([L]) => Math.abs(Number(L) - o.level) < (p?.tick ?? 0) / 2 + 1e-12);
+    if (!zone || !consommee(zone[1].arme)) continue;
+    await prisma.planOrder.update({ where: { id: o.id }, data: { status: "cancelled", cancelReason: RAISON_ZONE } });
+    await noterEvenement({
+      day,
+      symbol: o.symbol,
+      kind: "annule",
+      message: `Ordre retiré : le prix a traversé ${fmtPrice(o.level, o.symbol, p?.tick)} et dépassé le SL.`,
+      warn: "Si tu as été rempli, dis-le avec REMPLI QUAND MÊME dans LIVE. Sinon la zone est consommée : 30 ticks d'écart pour qu'elle revive, et elle changera de côté.",
+    });
+    retires.push(`${o.symbol} ${o.side} ${fmtPrice(o.level, o.symbol, p?.tick)}`);
+  }
+  return retires;
+}
+
 export async function nettoyerPropositions(now: number, plans: PairPlan[], blocking: Blocking[], day: string): Promise<string[]> {
   const props = await prisma.planOrder.findMany({ where: { day, status: "proposed" } });
   if (!props.length) return [];

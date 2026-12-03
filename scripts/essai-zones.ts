@@ -56,7 +56,21 @@ import { PAIRS } from "./pairs-table";
 type Barres = { t: Float64Array; o: Float64Array; h: Float64Array; l: Float64Array; c: Float64Array };
 
 const CACHE = path.join(tmpdir(), "flux-databento");
-const FENETRE = Number(process.env.FENETRE) || 30;
+/**
+ * La profondeur du profil, en JOURS CALENDAIRES — « pour tracer le volume
+ * profile c'est 30 jours ».
+ *
+ * La première version comptait 30 SÉANCES, ce qui n'est pas la même chose :
+ * week-ends et fériés font que 30 séances couvrent 41 jours. Le profil
+ * regardait donc 40 % plus loin en arrière que le tracé décrit.
+ */
+const FENETRE_JOURS = Number(process.env.FENETRE_JOURS ?? process.env.FENETRE) || 30;
+/**
+ * Et le minimum de séances pour qu'un profil veuille dire quelque chose. Sur
+ * 30 jours il y en a une vingtaine ; sous dix, le composite est trop mince
+ * pour qu'un relief s'y lise.
+ */
+const MIN_SEANCES = Number(process.env.MIN_SEANCES) || 10;
 const DETAIL = Number(process.env.DETAIL) || 0;
 /** Le risque maximum par trade et le plafond de contrats, comme le plan. */
 const RISQUE_MAX = 500;
@@ -224,6 +238,16 @@ type Reglage = {
   tenue?: number;
   /** Où va le stop. */
   stop?: "plusbas" | "gros" | "fixe";
+  /**
+   * La taille du stop fixe, en ticks, quand `stop` vaut "fixe".
+   *
+   * C'est la correction que les chiffres désignent : avec le stop sous le
+   * dernier plus bas, 6E fait 2 094 $ de drawdown pour 302 $/mois, au-dessus
+   * de la limite du compte. La cause n'est pas le gain mais la VARIABILITÉ du
+   * risque — un stop serré donne 4 ou 5 contrats, et les pertes arrivent
+   * groupées. Un stop fixe fixe le nombre de contrats.
+   */
+  slFixe?: number;
 };
 
 (async () => {
@@ -260,15 +284,30 @@ type Reglage = {
       else bornes.set(d, { de: i, a: i });
     }
     const jours = [...bornes.keys()].sort((x, y) => x - y).filter((d) => parSeance[String(d)]);
+    /*
+      Les séances des `FENETRE_JOURS` jours calendaires qui précèdent `d`, la
+      séance exclue. `sessionDay` étant un numéro de jour, la soustraction est
+      directe.
+    */
+    const fenetreDe = (d: number) => jours.filter((x) => x < d && x >= d - FENETRE_JOURS);
+    /*
+      Une séance n'est jouable que si les 30 jours entiers sont disponibles
+      derrière elle. Sans cette condition les premières séances recevaient un
+      profil tracé sur dix séances au lieu d'une vingtaine : un profil plus
+      mince, donc un relief différent, mêlé au reste de l'échantillon.
+    */
+    const debut = jours[0];
+    const pleine = (d: number) => d - debut >= FENETRE_JOURS && fenetreDe(d).length >= MIN_SEANCES;
 
     /** Un essai complet pour un réglage. */
     const jouer = (r: Reglage, detail = 0): Trade[] => {
       const trades: Trade[] = [];
       let montres = 0;
 
-      for (let s = FENETRE; s < jours.length; s++) {
-        const fenetre = jours.slice(s - FENETRE, s);
+      for (let s = 0; s < jours.length; s++) {
         const jour = jours[s];
+        if (!pleine(jour)) continue;
+        const fenetre = fenetreDe(jour);
         const borne = bornes.get(jour)!;
 
         // Le profil des 30 séances précédentes.
@@ -469,7 +508,7 @@ type Reglage = {
               // dessous, ce qui a confirmé la zone est démenti.
               stop = e.pocGros - dir * tick;
             } else if (ouStop === "fixe") {
-              stop = entree - dir * SL_DEFAUT * tick;
+              stop = entree - dir * (r.slFixe ?? SL_DEFAUT) * tick;
             } else {
               const h1Jour = bougiesH1(b, heures, borne.de, i);
               for (let k = h1Jour.length - 2; k >= 1; k--) {
@@ -541,7 +580,8 @@ type Reglage = {
       return trades;
     };
 
-    const mois = (jours.length - FENETRE) / 21;
+    const jouables = jours.filter(pleine);
+    const mois = jouables.length / 21;
     const milieu = (b.t[0] + b.t[b.t.length - 1]) / 2;
     /*
       Le drawdown tel que la prop firm le lit : sur le solde à la CLÔTURE de
@@ -620,6 +660,158 @@ type Reglage = {
       qui ait survécu à quoi que ce soit : 2 rebonds, 4 × la moyenne de
       séance, 3 clôtures de maintien, stop sous le dernier plus bas, 1R.
     */
+    /*
+      SLFIXE=1 : le balayage du stop fixe. Tout le reste est tenu au réglage
+      du plateau de 6E — 2 rebonds, 3 fois la moyenne de séance, 3 clôtures de
+      maintien — et seules la taille du stop et la cible bougent. Le drawdown
+      est imprimé pour chaque ligne, parce que c'est lui qui décide ici et non
+      le $/mois : la version au dernier plus bas gagnait de l'argent et
+      dépassait quand même le compte.
+    */
+    /*
+      COMBIEN=1 : combien de zones le tracé donne, séance par séance. La
+      question compte autant que le résultat — une stratégie qui surveille
+      douze prix à la fois n'est pas celle qu'il croit tracer, et le nombre
+      de zones décide du nombre de setups.
+    */
+    if (process.env.COMBIEN) {
+      const parSeanceN: number[] = [];
+      const montagnesN: number[] = [];
+      let exemple = "";
+      for (let si = 0; si < jours.length; si++) {
+        if (!pleine(jours[si])) continue;
+        const fen = fenetreDe(jours[si]);
+        const composite = new Map<number, number>();
+        for (const d of fen) {
+          for (const [k, v] of Object.entries(parSeance[String(d)])) {
+            const kk = Number(k);
+            composite.set(kk, (composite.get(kk) ?? 0) + v);
+          }
+        }
+        if (composite.size < 20) continue;
+        const ks = [...composite.keys()].sort((x, y) => x - y);
+        const relief = montagnes(composite, ks[0], ks[ks.length - 1], tick, 0.2, 0.5);
+        const deb = bornes.get(fen[0])!.de;
+        const finF = bornes.get(fen[fen.length - 1])!.a;
+        const tours = rebonds(bougiesH1(b, heures, deb, finF), tick);
+        /*
+          `brut` est la frontière du vide telle que le volume la donne,
+          `prix` le rebond sur lequel elle a été déplacée. Les deux sont gardés
+          pour que le tracé soit vérifiable à l'œil sur l'histogramme : une
+          zone qui s'écarte beaucoup de son bord brut n'est plus la frontière
+          du vide, c'est un support voisin.
+        */
+        const gardes: { prix: number; vus: number; brut: number; sens: string; venue: number }[] = [];
+        for (let mi = 0; mi < relief.sommets.length; mi++) {
+          const m = relief.sommets[mi];
+          for (const [brut, sens] of [
+            [m.a, "haut → VENTE"],
+            [m.de, "bas  → ACHAT"],
+          ] as [number, string][]) {
+            const kBrut = Math.round(brut / tick);
+            let choisi = kBrut;
+            let vus = 0;
+            for (const [k, n] of tours) {
+              if (Math.abs(k - kBrut) <= AUTOUR && n > vus) {
+                vus = n;
+                choisi = k;
+              }
+            }
+            if (vus < 2) continue;
+            if (!gardes.some((x) => Math.abs(x.prix - choisi * tick) < 3 * tick)) {
+              gardes.push({ prix: choisi * tick, vus, brut, sens: `montagne ${mi + 1} ${sens}`, venue: mi });
+            }
+          }
+        }
+        montagnesN.push(relief.sommets.length);
+        parSeanceN.push(gardes.length);
+        /*
+          Une période en entier, pour qu'il juge le tracé sur pièce et non sur
+          une moyenne : les montagnes, les cols qui les séparent, et le bord
+          retenu de chacune avec le prix de rebond sur lequel il a été
+          déplacé. JOUR=2026-03-12 en choisit une autre.
+        */
+        const dateDuJour = new Date(jours[si] * 86400000).toISOString().slice(0, 10);
+        if (!exemple && gardes.length && (!process.env.JOUR || process.env.JOUR === dateDuJour)) {
+          const lignes = [
+            `\n    ---- la séance du ${dateDuJour}, tracée sur les 30 d'avant ` +
+              `(${new Date(fen[0] * 86400000).toISOString().slice(0, 10)} au ` +
+              `${new Date(fen[fen.length - 1] * 86400000).toISOString().slice(0, 10)}) ----`,
+          ];
+          for (let mi = relief.sommets.length - 1; mi >= 0; mi--) {
+            const m = relief.sommets[mi];
+            lignes.push(
+              `      montagne ${mi + 1} · sommet ${fmt(m.sommet)} · de ${fmt(m.de)} à ${fmt(m.a)} · ` +
+                `${m.part.toFixed(0)} % du volume`
+            );
+            const col = relief.cols[mi - 1];
+            if (col) {
+              lignes.push(
+                `          col ${fmt(col.bas)} – ${fmt(col.haut)} (${col.ticks} tk) · ` +
+                  `creux à ${col.creux.toFixed(0)} %`
+              );
+            }
+          }
+          lignes.push(
+            `      zones tracées :\n` +
+              gardes
+                .sort((x, y) => y.prix - x.prix)
+                .map(
+                  (g) =>
+                    `        ${fmt(g.prix)} · ${g.vus} rebonds · ${g.sens} · ` +
+                    `bord brut ${fmt(g.brut)}${
+                      Math.abs(g.prix - g.brut) / tick >= 1 ? ` (déplacé de ${Math.round(Math.abs(g.prix - g.brut) / tick)} tk)` : " (inchangé)"
+                    }`
+                )
+                .join("\n")
+          );
+          exemple = lignes.join("\n");
+        }
+      }
+      const tri = [...parSeanceN].sort((x, y) => x - y);
+      const moy = (l: number[]) => l.reduce((x, y) => x + y, 0) / Math.max(l.length, 1);
+      console.log(
+        `\n=== ${symbole} · combien de zones · ${parSeanceN.length} séances · profil sur ${FENETRE_JOURS} jours ===\n` +
+          `    montagnes du profil : ${moy(montagnesN).toFixed(1)} en moyenne\n` +
+          `    bords retenus (2 rebonds au moins) : ${moy(parSeanceN).toFixed(1)} par séance · ` +
+          `médiane ${tri[Math.floor(tri.length / 2)]} · de ${tri[0]} à ${tri[tri.length - 1]}\n` +
+          `    séances sans aucune zone : ${parSeanceN.filter((x) => x === 0).length} sur ${parSeanceN.length}\n` +
+          exemple
+      );
+      continue;
+    }
+
+    if (process.env.SLFIXE) {
+      console.log(`\n=== ${symbole} · Backtest reverse · stop FIXE · 2 rebonds, 3x ===`);
+      console.log("  stop    RR | trades | 1re moitie | 2de moitie | drawdown EOD | pire jour");
+      console.log("  ----------- -------- ------------ ------------ -------------- ----------");
+      /*
+        Jusqu'à 60 ticks. La colonne du drawdown descend de façon monotone
+        avec la taille du stop — 4 025 $ à 10 ticks, 2 192 à 30 — parce qu'un
+        stop large veut moins de contrats pour le même risque. Le sens était
+        prévu avant de regarder, donc prolonger n'est pas chercher un chiffre.
+        Au-delà de 40 ticks le plafond de 500 $ par trade ne laisse qu'un lot.
+      */
+      for (const slFixe of [10, 15, 20, 25, 30, 40, 50, 60]) {
+        for (const rr of [1, 1.5, 2]) {
+          const tous = jouer({ nbRebonds: 2, fois: 3, rr, sortieMin: 0, tenue: 3, stop: "fixe", slFixe });
+          const h1 = bilan(tous.filter((x) => x.t < milieu));
+          const h2 = bilan(tous.filter((x) => x.t >= milieu));
+          const c = compte(tous);
+          const tout = bilan(tous);
+          const hors = (v: boolean) => (v ? " HORS" : "     ");
+          console.log(
+            `  ${String(slFixe).padStart(4)} tk ${String(rr).padStart(4)}R | ${String(tout.n).padStart(6)} | ` +
+              `${h1.mensuel.toFixed(0).padStart(7)} $/m | ${h2.mensuel.toFixed(0).padStart(7)} $/m | ` +
+              `${c.dd.toFixed(0).padStart(8)} $${hors(c.dd > LIMITE_DD)} | ` +
+              `${c.pire.toFixed(0).padStart(6)} $${hors(c.pire + LIMITE_JOUR < 0)}`
+          );
+        }
+      }
+      console.log(`\n  HORS = au-dessus de la limite du compte (${LIMITE_DD} de drawdown, ${LIMITE_JOUR} par jour).`);
+      continue;
+    }
+
     if (process.env.FIGE) {
       const r: Reglage = { nbRebonds: 2, fois: 4, rr: 1, sortieMin: 0, tenue: 3, stop: "plusbas" };
       const tous = jouer(r);
@@ -684,7 +876,7 @@ type Reglage = {
       continue;
     }
 
-    console.log(`\n═══ ${symbole} · ${jours.length - FENETRE} séances · ${mois.toFixed(0)} mois ═══`);
+    console.log(`\n═══ ${symbole} · ${jouables.length} séances · ${mois.toFixed(0)} mois ═══`);
     console.log("  rebonds  volume      RR │ 1ʳᵉ moitié (choix)      │ 2ᵈᵉ moitié (juge)");
     console.log("  ─────────────────────────┼─────────────────────────┼──────────────────────────");
     const candidats: { r: Reglage; h1: ReturnType<typeof bilan>; h2: ReturnType<typeof bilan> }[] = [];
@@ -797,6 +989,7 @@ quand on essaie 36 combinaisons ; seule la colonne de droite dit quelque chose.
 
 Réglages fixes : ${TENUE} clôtures de maintien, entrée ${AU_DELA} ticks au-delà du gros
 volume, gros volume accepté jusqu'à ${DANS} ticks du bord, rebond cherché à ${AUTOUR} ticks
-du bord brut, profil glissant sur ${FENETRE} séances. TENUE= AU_DELA= DANS= AUTOUR=
-FENETRE= les règlent.`);
+du bord brut, profil glissant sur ${FENETRE_JOURS} JOURS calendaires — une
+vingtaine de séances, pas trente. TENUE= AU_DELA= DANS= AUTOUR= FENETRE_JOURS=
+les règlent.`);
 })();

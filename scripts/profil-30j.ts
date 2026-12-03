@@ -77,7 +77,27 @@ const jourEnDate = (j: number) => new Date(j * 86400000).toISOString().slice(0, 
       parSeance.set(d, m);
     }
 
-    const seances = [...parSeance.keys()].sort((a, b) => a - b).slice(-nbSeances);
+    /*
+      JOUR=2026-03-12 dessine le profil tel qu'il était pour CETTE séance : les
+      30 jours CALENDAIRES qui la précèdent, la séance exclue. C'est la fenêtre
+      que « Backtest reverse » emploie — 30 jours et non 30 séances, parce que
+      30 séances couvrent 41 jours et regardent 40 % plus loin en arrière.
+      Sans JOUR, les 30 dernières séances disponibles.
+    */
+    const toutes = [...parSeance.keys()].sort((a, b) => a - b);
+    let seances: number[];
+    if (process.env.JOUR) {
+      const cible = Math.floor(Date.parse(`${process.env.JOUR}T12:00:00Z`) / 86400000);
+      if (!Number.isFinite(cible)) {
+        console.log("La date s'écrit JOUR=2026-03-12.");
+        continue;
+      }
+      seances = toutes.filter((x) => x < cible && x >= cible - 30);
+      if (!seances.length) {
+        console.log(`${symbole} : rien dans les 30 jours avant ${process.env.JOUR}.`);
+        continue;
+      }
+    } else seances = toutes.slice(-nbSeances);
     if (!seances.length) {
       console.log(`${symbole} : aucune séance lisible.`);
       continue;

@@ -10,7 +10,7 @@ import { fmtPrice } from "@/lib/databento/format";
 import { COTATION_PERIMEE_MIN, ageMin, cotations, ligneLaPlusProche, releverCotations } from "@/lib/quotes";
 import { ouvertures, releverOuvertures } from "@/lib/sessionOpen";
 import { releverZones, zonesTouchees } from "@/lib/zoneTouch";
-import { nettoyerPropositions, posesAutomatiques, retirerPourNews } from "@/lib/autoOrders";
+import { nettoyerPropositions, posesAutomatiques, retirerPourNews, retirerZonesMortes } from "@/lib/autoOrders";
 import { demanderLesSorties } from "@/lib/botOrders";
 import { poseSeul } from "@/lib/botMode";
 import { noterEvenement, purgerVieuxEvenements } from "@/lib/planEvents";
@@ -137,6 +137,14 @@ export async function remindersTick(now = Date.now()) {
      */
     const usees = await releverZones(plans, blocking, day, now);
     if (usees.length) console.log("zones consommées :", usees.join(" · "));
+
+    /*
+      Les ordres dont la zone vient d'être consommée. Juste après le relevé,
+      et AVANT la pose automatique : un ordre retiré ici ne doit pas être
+      reposé dans la même passe, et la raison du retrait s'en charge.
+    */
+    const mortes = await retirerZonesMortes(now, day, plans);
+    if (mortes.length) console.log("ordres retirés, zone traversée :", mortes.join(" · "));
 
     /**
      * L'ordre est préparé dès que le prix arrive sur une ligne, et c'est lui
