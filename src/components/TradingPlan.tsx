@@ -270,7 +270,7 @@ export default function TradingPlan({
    * progression vers le réarmement, pour la jauge. Absente d'ici, une zone n'a
    * pas été touchée — ou rien n'a pu être relevé, et alors rien n'est écarté.
    */
-  touchees: Record<string, Record<string, { ecart: number; at: string; arme: number }>>;
+  touchees: Record<string, Record<string, { ecart: number; at: string; arme: number; coteTouche: number }>>;
   prefs: Prefs;
   /** What the server holds: the devices signed up, and the last reminders sent. */
   pushInfo: { devices: number; recent: { key: string; at: string }[] };
@@ -469,6 +469,12 @@ export default function TradingPlan({
     ecart: number | null;
     /** Quand le prix a travaillé la zone : c'est ce qui permet d'y reconnaître son propre trade. */
     touchee: number | null;
+    /**
+     * De quel côté le prix arrivait à la touche : 1 d'en haut, −1 d'en bas.
+     * Comparé à l'endroit où le prix se trouve maintenant, il dit si la zone a
+     * été simplement touchée ou bien TRAVERSÉE.
+     */
+    cote: number;
     /** « posé 106.46875 » quand un ordre vit déjà. */
     ordre: string | null;
     /** Pourquoi il n'y a rien à en tirer, le cas échéant. */
@@ -477,12 +483,26 @@ export default function TradingPlan({
   const statuts: Statut[] = pairs.map((p) => {
     const q = quotes[p.symbol];
     const siens = orders.filter((o) => o.day === day && o.symbol === p.symbol);
-    const fini = siens.find((o) => o.status === "filled" || o.status === "closed");
+    /*
+      `filled` n'est PAS fini : c'est une position ouverte. Les deux étaient
+      traités ensemble, et une paire en position se retrouvait dans « RIEN À EN
+      TIRER » avec « a déjà tradé aujourd'hui » — alors qu'elle est la chose la
+      plus importante de l'écran, et qu'elle s'affiche déjà en haut dans EN
+      POSITION. Elle y apparaissait donc deux fois, dont une fois à tort.
+    */
+    const ouverte = siens.find((o) => o.status === "filled");
+    const fini = siens.find((o) => o.status === "closed");
     const vivant = siens.find((o) => o.status === "pending" || o.status === "proposed");
-    const vide = { p, zone: "", niveau: NaN, ticks: 0, attente: null, ecart: null, touchee: null, ordre: null, dormant: null };
+    const vide = { p, zone: "", niveau: NaN, ticks: 0, attente: null, ecart: null, touchee: null, cote: 0, ordre: null, dormant: null };
 
     if (vivant)
       return { ...vide, rang: 0, zone: px(vivant.level, p.symbol), niveau: vivant.level, ordre: `${vivant.status === "proposed" ? "préparé" : "posé"} ${px(vivant.level, p.symbol)}` };
+    /*
+      Rang 6 : rien ne le rend. La carte de la position dit déjà tout, et la
+      répéter dans une rubrique « rien à en tirer » serait faux deux fois — ni
+      « rien », ni « fini ».
+    */
+    if (ouverte) return { ...vide, rang: 6, dormant: "en position" };
     if (fini) return { ...vide, rang: 4, dormant: "a déjà tradé aujourd'hui" };
     if (!q) return { ...vide, rang: 5, dormant: "aucune cotation" };
 
@@ -500,6 +520,7 @@ export default function TradingPlan({
         attente: `${Math.round(usee!.ecart)}/${REARME_TICKS} ticks`,
         ecart: Math.round(usee!.ecart),
         touchee: Date.parse(usee!.at) || null,
+        cote: usee!.coteTouche,
       };
     if (q.perimee) return { ...vide, rang: 4, zone, niveau: L, ticks, dormant: `prix figé, à ${ticks} ticks de ${zone}` };
     if (ticks <= p.sl) return { ...vide, rang: ticks <= MARGE_TICKS ? 0 : 1, zone, niveau: L, ticks };
@@ -742,9 +763,33 @@ export default function TradingPlan({
     // paires l'une sous l'autre avec leur jauge. Le tout dans un conteneur,
     // pour pouvoir le griser d'un coup quand la journée est finie.
     const rubriques: React.ReactNode[] = [];
-    const attente = par(1).filter((s) => s.attente);
-    if (attente.length) {
-      rubriques.push(section("ZONES DÉJÀ TOUCHÉES · EN ATTENTE DE RÉARMEMENT", ORANGE));
+    /*
+      Deux rubriques et non une, parce que ces deux situations ne se jouent pas
+      pareil et portaient le même titre :
+
+        TOUCHÉE     le prix est reparti du côté d'où il venait. La zone se
+                    réarmera dans le sens du trade qu'on a manqué.
+        TRAVERSÉE   le prix est passé de l'autre côté. Elle se réarmera dans le
+                    sens INVERSE — la ligne a changé de camp.
+
+      Le côté d'où le prix arrivait vient de `coteTouche` ; celui où il est
+      maintenant, de la cotation. Sans cotation fraîche on ne tranche pas, et
+      la zone reste dans « touchée » : ne rien affirmer vaut mieux qu'affirmer
+      sur un prix d'il y a une heure.
+    */
+    const traverseeDe = (s: Statut) => {
+      const q = quotes[s.p.symbol];
+      if (!q || q.perimee || !s.cote) return false;
+      return s.cote === 1 ? q.price < s.niveau : q.price > s.niveau;
+    };
+    const enAttente = par(1).filter((s) => s.attente);
+    const groupes: [string, Statut[]][] = [
+      ["ZONES DÉJÀ TOUCHÉES · EN ATTENTE DE RÉARMEMENT", enAttente.filter((s) => !traverseeDe(s))],
+      ["ZONES TRAVERSÉES · EN ATTENTE DE RÉARMEMENT, DANS L'AUTRE SENS", enAttente.filter(traverseeDe)],
+    ];
+    for (const [titre, attente] of groupes) {
+      if (!attente.length) continue;
+      rubriques.push(section(titre, ORANGE));
       for (const s of attente)
         rubriques.push(
           rangee(
@@ -756,7 +801,7 @@ export default function TradingPlan({
                   passage de la nuit ou de son propre trade de la journée. */}
               {s.touchee !== null && (
                 <span style={{ color: DIM, fontSize: 11, marginLeft: 10 }}>
-                  touchée {ctClock(s.touchee)} CT · {berClock(s.touchee)} BER
+                  {traverseeDe(s) ? "traversée" : "touchée"} {ctClock(s.touchee)} CT · {berClock(s.touchee)} BER
                 </span>
               )}
               {/*
@@ -927,8 +972,16 @@ export default function TradingPlan({
       « à 4 ticks de la zone · ordre imminent » en vert sur une paire finie
       pour la journée — elle invitait à un ordre que le plan refuse.
     */
-    const aTrade = orders.some((o) => o.day === day && o.symbol === p.symbol && (o.status === "filled" || o.status === "closed"));
-    if (aTrade) return { ecartee: false, enAttente: false, proche: false, couleur: DIM, note: "la paire a déjà tradé aujourd'hui" as string | null };
+    const siens = orders.filter((o) => o.day === day && o.symbol === p.symbol);
+    // Ouverte ou clôturée, la paire est prise pour la journée — mais le dire
+    // de la même façon laissait croire un trade terminé alors qu'il court.
+    const enCours = siens.some((o) => o.status === "filled");
+    const aTrade = enCours || siens.some((o) => o.status === "closed");
+    if (aTrade)
+      return {
+        ecartee: false, enAttente: false, proche: false, couleur: DIM,
+        note: (enCours ? "en position · la paire est prise pour aujourd'hui" : "la paire a déjà tradé aujourd'hui") as string | null,
+      };
 
     /*
       Et CETTE ligne, a-t-elle déjà eu un ordre aujourd'hui ? Une ligne

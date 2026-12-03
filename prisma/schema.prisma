@@ -457,6 +457,16 @@ model ZoneTouch {
    * que le backtest refuse. Voir src/lib/zoneArm.ts.
    */
   arme        Int      @default(0)
+  /**
+   * De quel côté le prix ARRIVAIT à la dernière touche : 1 il venait d'en
+   * haut, −1 d'en bas, 0 pas de touche relevée.
+   *
+   * Sans lui, deux situations portaient le même libellé : une zone touchée
+   * dont le prix est reparti du côté d'où il venait, et une zone TRAVERSÉE,
+   * dont il est passé de l'autre côté. La première se réarmera dans le sens
+   * du trade manqué, la seconde dans le sens inverse.
+   */
+  coteTouche  Int      @default(0)
 
   @@id([symbol, day, level])
 }

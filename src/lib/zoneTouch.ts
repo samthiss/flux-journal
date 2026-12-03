@@ -68,7 +68,12 @@ const TROU_MAX_MS = 90 * 60000;
  */
 let premierPassage = true;
 
-type Bougie = { t: number; h: number; l: number };
+/**
+ * La clôture est lue en plus du haut et du bas : c'est elle qui dit de quel
+ * côté le prix ARRIVAIT à la première touche d'une journée, quand il n'y a pas
+ * encore d'armement derrière pour le dire.
+ */
+type Bougie = { t: number; h: number; l: number; c: number };
 
 /** Les bougies d'une minute, depuis un instant donné. */
 async function bougies(symbol: string, depuis: number, large: boolean): Promise<Bougie[] | string> {
@@ -84,7 +89,12 @@ async function bougies(symbol: string, depuis: number, large: boolean): Promise<
     });
     if (!r.ok) return `HTTP ${r.status}`;
     const j = (await r.json()) as {
-      chart?: { result?: { timestamp?: number[]; indicators?: { quote?: { high?: (number | null)[]; low?: (number | null)[] }[] } }[] };
+      chart?: {
+        result?: {
+          timestamp?: number[];
+          indicators?: { quote?: { high?: (number | null)[]; low?: (number | null)[]; close?: (number | null)[] }[] };
+        }[];
+      };
     };
     const res = j.chart?.result?.[0];
     const ts = res?.timestamp ?? [];
@@ -93,8 +103,13 @@ async function bougies(symbol: string, depuis: number, large: boolean): Promise<
     for (let i = 0; i < ts.length; i++) {
       const h = q?.high?.[i];
       const l = q?.low?.[i];
+      const c = q?.close?.[i];
       const t = ts[i] * 1000;
-      if (typeof h === "number" && typeof l === "number" && t >= depuis) out.push({ t, h, l });
+      // Une minute sans clôture lisible garde le milieu de sa fourchette :
+      // mieux qu'un trou, et le côté qu'elle sert à juger reste le bon.
+      if (typeof h === "number" && typeof l === "number" && t >= depuis) {
+        out.push({ t, h, l, c: typeof c === "number" ? c : (h + l) / 2 });
+      }
     }
     return out;
   } catch (e) {
@@ -146,7 +161,12 @@ export async function releverZones(plans: PairPlan[], blocking: Blocking[], day:
         .filter((e) => e.symbol === p.symbol)
         .map((e) => [
           e.level,
-          { arme: (e.arme === 1 ? 1 : e.arme === -1 ? -1 : 0) as Arme, progres: e.awayTicks, dernierePoussee: e.lastTouchAt.getTime() },
+          {
+            arme: (e.arme === 1 ? 1 : e.arme === -1 ? -1 : 0) as Arme,
+            progres: e.awayTicks,
+            dernierePoussee: e.lastTouchAt.getTime(),
+            coteTouche: (e.coteTouche === 1 ? 1 : e.coteTouche === -1 ? -1 : 0) as Arme,
+          },
         ]),
     );
     // Les prix d'ordre de chaque zone, calculés une fois : c'est leur passage
@@ -166,7 +186,14 @@ export async function releverZones(plans: PairPlan[], blocking: Blocking[], day:
         if (!e) {
           const [a0, v0] = entrees.get(L)!;
           const premiere = dehors ? c.l <= L && L <= c.h : (c.l <= a0 && a0 <= c.h) || (c.l <= v0 && v0 <= c.h);
-          if (premiere) parZone.set(L, { arme: 0, progres: 0, dernierePoussee: c.t });
+          if (premiere) {
+            /*
+              La première touche de la journée : pas d'armement derrière elle,
+              donc le côté d'où le prix arrivait se lit sur la bougie — une
+              bougie qui clôture sous la ligne venait d'au-dessus.
+            */
+            parZone.set(L, { arme: 0, progres: 0, dernierePoussee: c.t, coteTouche: c.c < L ? 1 : -1 });
+          }
           continue;
         }
         /*
@@ -208,14 +235,17 @@ export async function releverZones(plans: PairPlan[], blocking: Blocking[], day:
 }
 
 /** L'état des zones de la séance, par paire puis par niveau. */
-export async function zonesTouchees(day: string): Promise<Record<string, Record<number, { lastTouchAt: Date; awayTicks: number; arme: Arme }>>> {
+export async function zonesTouchees(
+  day: string
+): Promise<Record<string, Record<number, { lastTouchAt: Date; awayTicks: number; arme: Arme; coteTouche: Arme }>>> {
   const rows = await prisma.zoneTouch.findMany({ where: { day } });
-  const par: Record<string, Record<number, { lastTouchAt: Date; awayTicks: number; arme: Arme }>> = {};
+  const par: Record<string, Record<number, { lastTouchAt: Date; awayTicks: number; arme: Arme; coteTouche: Arme }>> = {};
   for (const r of rows)
     (par[r.symbol] ??= {})[r.level] = {
       lastTouchAt: r.lastTouchAt,
       awayTicks: r.awayTicks,
       arme: (r.arme === 1 ? 1 : r.arme === -1 ? -1 : 0) as Arme,
+      coteTouche: (r.coteTouche === 1 ? 1 : r.coteTouche === -1 ? -1 : 0) as Arme,
     };
   return par;
 }

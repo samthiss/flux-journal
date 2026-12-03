@@ -79,7 +79,7 @@ export default async function TradingPlanPage() {
       touchees={Object.fromEntries(
         Object.entries(touchees).map(([sym, zones]) => [
           sym,
-          Object.fromEntries(Object.entries(zones).map(([L, z]) => [L, { ecart: z.awayTicks, at: z.lastTouchAt.toISOString(), arme: z.arme }])),
+          Object.fromEntries(Object.entries(zones).map(([L, z]) => [L, { ecart: z.awayTicks, at: z.lastTouchAt.toISOString(), arme: z.arme, coteTouche: z.coteTouche }])),
         ]),
       )}
       prefs={{ exit: prefs.exit, news: prefs.news, pull: prefs.pull, bot: prefs.bot, approche: prefs.approche, botMode: prefs.botMode }}

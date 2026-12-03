@@ -40,12 +40,23 @@ export type EtatZone = {
   progres: number;
   /** Quand la zone a été travaillée pour la dernière fois. */
   dernierePoussee: number | null;
+  /**
+   * De quel côté le prix ARRIVAIT à la dernière touche : 1 il venait d'en
+   * haut (la zone était armée pour un achat), −1 d'en bas, 0 pas de touche.
+   *
+   * Sert à distinguer deux situations que le même libellé mélangeait : une
+   * zone **touchée** dont le prix est reparti du côté d'où il venait, et une
+   * zone **traversée**, dont le prix est passé de l'autre côté. La première
+   * se réarmera dans le sens du trade qu'on a manqué, la seconde dans le sens
+   * inverse — et c'est ce qui a trompé le trader sur 6C le 03.12.2026.
+   */
+  coteTouche: Arme;
 };
 
-export const ETAT_NEUF: EtatZone = { arme: 0, progres: 0, dernierePoussee: null };
+export const ETAT_NEUF: EtatZone = { arme: 0, progres: 0, dernierePoussee: null, coteTouche: 0 };
 
 /** Une bougie, de quoi juger un côté. */
-export type Bougie = { t: number; h: number; l: number };
+export type Bougie = { t: number; h: number; l: number; c?: number };
 
 /**
  * Fait avancer l'état d'une zone d'une bougie.
@@ -60,12 +71,22 @@ export function avancer(etat: EtatZone, c: Bougie, niveau: number, tick: number,
   const rearm = rearmTicks * tick;
   // Le côté, seulement si la bougie est ENTIÈREMENT au-delà.
   const cote: Arme = c.l >= niveau + rearm - eps ? 1 : c.h <= niveau - rearm + eps ? -1 : 0;
-  if (cote) return { arme: cote, progres: rearmTicks, dernierePoussee: etat.dernierePoussee };
+  if (cote) return { arme: cote, progres: rearmTicks, dernierePoussee: etat.dernierePoussee, coteTouche: etat.coteTouche };
   // Pas encore assez loin : on retient la progression, bord le plus proche.
   const avance = Math.max(c.l - niveau, niveau - c.h) / tick;
   const progres = etat.arme ? rearmTicks : Math.max(etat.progres, avance, 0);
-  if (touche) return { arme: 0, progres: 0, dernierePoussee: c.t };
-  return { arme: etat.arme, progres, dernierePoussee: etat.dernierePoussee };
+  if (touche) {
+    /*
+      Le côté d'où le prix arrivait. L'armement le dit quand il existe : armée
+      pour un achat, le prix était au-dessus. À la PREMIÈRE touche de la
+      journée il n'y a pas d'armement — la zone n'est suivie qu'à partir de
+      là — et on le déduit alors de la bougie elle-même : une bougie qui
+      clôture sous la ligne arrivait d'au-dessus.
+    */
+    const dedans = etat.arme || (c.c !== undefined ? (c.c < niveau ? 1 : -1) : 0);
+    return { arme: 0, progres: 0, dernierePoussee: c.t, coteTouche: dedans as Arme };
+  }
+  return { arme: etat.arme, progres, dernierePoussee: etat.dernierePoussee, coteTouche: etat.coteTouche };
 }
 
 /** La zone est-elle jouable ? */
