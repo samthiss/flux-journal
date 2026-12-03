@@ -32,10 +32,133 @@ import { PAIRS } from "./pairs-table";
 
 /** Combien de lignes d'histogramme on veut à l'écran, à peu près. */
 const PALIERS = 48;
+/**
+ * De combien il faut redescendre d'un sommet, en part du plus haut, pour que
+ * ce soit une autre montagne et non une bosse sur le même flanc.
+ * Réglable : `RELIEF=0.1 npx tsx scripts/profil-30j.ts ZW` en voit davantage.
+ */
+const prominence = Number(process.env.RELIEF) || 0.2;
 /** La largeur de la barre la plus longue, en caractères. */
 const LARGEUR = 46;
 
 const jourEnDate = (j: number) => new Date(j * 86400000).toISOString().slice(0, 10);
+
+/**
+ * Les montagnes du profil, et les cols entre elles.
+ *
+ * Un profil n'est pas une bosse mais plusieurs : chaque fois que le marché
+ * s'arrête à un prix et y traite, il construit une distribution. Entre deux
+ * distributions, il y a un col — un prix qu'il a traversé sans s'y arrêter,
+ * parce que personne n'était d'accord pour traiter là. C'est le creux que le
+ * trader cherche : le prix y repasse vite, dans les deux sens.
+ *
+ * Le piège, c'est de prendre pour une montagne la moindre bosse sur un flanc.
+ * La mesure qui tranche est la PROÉMINENCE, celle des topographes : de combien
+ * faut-il descendre depuis un sommet avant de pouvoir remonter vers un sommet
+ * plus haut ? Une bosse sur le flanc du POC a une proéminence minuscule, parce
+ * qu'on atteint le POC sans vraiment redescendre. Une vraie seconde
+ * distribution oblige à traverser son col, donc elle est proéminente.
+ *
+ * `seuil` est cette proéminence, en part du sommet le plus haut. 0,2 veut dire
+ * qu'il faut redescendre d'au moins 20 % du maximum du profil pour qu'on parle
+ * de deux montagnes et non d'une.
+ */
+function montagnes(composite: Map<number, number>, bas: number, haut: number, tick: number, seuil: number) {
+  /*
+    Une grille fine, puis un lissage sur trois cases. Sans lissage, un tick
+    plus échangé que ses voisins par hasard crée un sommet ; sans grille fine,
+    un col de quelques ticks disparaît dans un palier. Le lissage ne déplace
+    pas les sommets, il enlève le grain.
+  */
+  const pas = Math.max(1, Math.round((haut - bas + 1) / 160));
+  const n = Math.floor((haut - bas) / pas) + 1;
+  const brut = new Float64Array(n);
+  for (const [k, v] of composite) brut[Math.floor((k - bas) / pas)] += v;
+  const h = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const g = brut[i - 1] ?? 0;
+    const d = brut[i + 1] ?? 0;
+    h[i] = (g + 2 * brut[i] + d) / 4;
+  }
+  const total = brut.reduce((a, b) => a + b, 0);
+  const maxH = Math.max(...h);
+  const prix = (i: number) => (bas + i * pas) * tick;
+
+  // Les maxima locaux, du plus haut au plus bas.
+  const pics: number[] = [];
+  for (let i = 1; i < n - 1; i++) if (h[i] > h[i - 1] && h[i] >= h[i + 1]) pics.push(i);
+  pics.sort((a, b) => h[b] - h[a]);
+
+  /*
+    La proéminence d'un pic : on s'éloigne des deux côtés jusqu'à rencontrer
+    plus haut que soi (ou le bord), en retenant le point le plus bas franchi.
+    La proéminence est la hauteur au-dessus du plus HAUT de ces deux creux —
+    c'est celui-là qu'il faut franchir pour rejoindre un sommet plus élevé.
+  */
+  const gardes: number[] = [];
+  for (const p of pics) {
+    let creuxG = h[p];
+    let i = p - 1;
+    for (; i >= 0 && h[i] <= h[p]; i--) creuxG = Math.min(creuxG, h[i]);
+    const bordG = i < 0;
+    let creuxD = h[p];
+    let j = p + 1;
+    for (; j < n && h[j] <= h[p]; j++) creuxD = Math.min(creuxD, h[j]);
+    const bordD = j >= n;
+    // Un pic qui n'est borné que par le bord du profil est le sommet principal
+    // de ce côté : sa proéminence est sa hauteur au-dessus du creux trouvé.
+    const col = bordG && bordD ? Math.min(creuxG, creuxD) : bordG ? creuxD : bordD ? creuxG : Math.max(creuxG, creuxD);
+    if (h[p] - col >= seuil * maxH) gardes.push(p);
+  }
+  gardes.sort((a, b) => a - b);
+
+  /*
+    Deux sommets gardés peuvent appartenir à la même montagne large si rien ne
+    les sépare vraiment ; la proéminence l'a déjà écarté. On borne chaque
+    montagne au creux qui la sépare de sa voisine, et aux extrêmes du profil
+    pour les deux du bout.
+  */
+  const cols: { bas: number; haut: number; ticks: number; creux: number; de: number; a: number }[] = [];
+  for (let g = 0; g + 1 < gardes.length; g++) {
+    const a = gardes[g];
+    const b = gardes[g + 1];
+    let creux = a;
+    for (let i = a; i <= b; i++) if (h[i] < h[creux]) creux = i;
+    /*
+      Le col n'est pas un point mais une zone : toutes les cases contiguës qui
+      restent sous la moitié du plus petit des deux sommets. C'est cette zone
+      qu'on trace sur le graphique, pas une ligne.
+    */
+    const plafond = Math.min(h[a], h[b]) * 0.5;
+    let de = creux;
+    let fin = creux;
+    while (de > a && h[de - 1] <= plafond) de--;
+    while (fin < b && h[fin + 1] <= plafond) fin++;
+    cols.push({
+      bas: prix(de),
+      haut: prix(fin) + pas * tick,
+      ticks: (fin - de + 1) * pas,
+      creux: (100 * h[creux]) / Math.min(h[a], h[b]),
+      de,
+      a: fin,
+    });
+  }
+
+  /*
+    Une montagne s'étend d'un bord de col à l'autre, pas jusqu'au point le plus
+    bas : sinon elle empiéterait sur le col qui la sépare de sa voisine, et on
+    lirait un sommet qui commence dans un creux.
+  */
+  const sommets = gardes.map((p, g) => {
+    const de = g === 0 ? 0 : cols[g - 1].a + 1;
+    const a = g === cols.length ? n - 1 : cols[g].de - 1;
+    let vol = 0;
+    for (let i = de; i <= a; i++) vol += brut[i];
+    return { sommet: prix(p), de: prix(de), a: prix(a) + pas * tick, part: (100 * vol) / total };
+  });
+
+  return { sommets, cols };
+}
 
 (async () => {
   const args = process.argv.slice(2);
@@ -109,6 +232,9 @@ const jourEnDate = (j: number) => new Date(j * 86400000).toISOString().slice(0, 
         `(${haut - bas} ticks) · ${(total / 1000).toFixed(0)} k contrats\n`
     );
 
+    // Le relief avant l'histogramme : les cols y sont marqués au passage.
+    const relief = montagnes(composite, bas, haut, tick, prominence);
+
     const niveaux = PAIRS[symbole]?.levels ?? [];
     for (let p = Math.floor((haut - bas) / parPalier); p >= 0; p--) {
       const v = paliers.get(p) ?? 0;
@@ -118,6 +244,11 @@ const jourEnDate = (j: number) => new Date(j * 86400000).toISOString().slice(0, 
       // Les repères, dans l'ordre où ils comptent : le POC d'abord.
       const dans = (x: number) => x >= prix - tick / 2 && x < prixHaut - tick / 2;
       const marques: string[] = [];
+      // Un col chevauche plusieurs paliers : on marque ceux dont le MILIEU
+      // tombe dedans. Marquer au moindre chevauchement rallongeait le col d'un
+      // palier à chaque bout, et donnait un col qui mord sur sa montagne.
+      const milieu = prix + (parPalier * tick) / 2;
+      if (relief.cols.some((c) => milieu >= c.bas && milieu < c.haut)) marques.push("◀ COL");
       if (dans(pocTk * tick)) marques.push("◀ POC");
       if (dans(vahTk * tick)) marques.push("◀ VAH");
       if (dans(valTk * tick)) marques.push("◀ VAL");
@@ -131,25 +262,28 @@ const jourEnDate = (j: number) => new Date(j * 86400000).toISOString().slice(0, 
     }
 
     /*
-      HVN et LVN sur les paliers : un maximum local est un prix que le marché a
-      accepté, un minimum local un prix qu'il a traversé sans y traiter. On ne
-      regarde que les paliers non vides et on exige d'être au-dessus (ou en
-      dessous) des deux voisins, sinon le moindre bruit compte pour un nœud.
-      Les extrêmes sont écartés : ils n'ont pas deux voisins.
+      Les montagnes et les cols entre elles, sur une grille plus fine que
+      l'affichage. Mesurer le relief sur 48 paliers raterait les cols étroits,
+      qui sont justement ceux qui comptent.
     */
-    const liste = [...paliers.keys()].sort((a, b) => a - b);
-    const hvn: number[] = [];
-    const lvn: number[] = [];
-    for (let i = 1; i < liste.length - 1; i++) {
-      const v = paliers.get(liste[i])!;
-      const g = paliers.get(liste[i - 1])!;
-      const d = paliers.get(liste[i + 1])!;
-      if (v > g && v > d && v > max * 0.25) hvn.push(liste[i]);
-      if (v < g && v < d && v < max * 0.15) lvn.push(liste[i]);
+    console.log(`\n  ── Le relief : ${relief.sommets.length} montagne(s), ${relief.cols.length} col(s) ──\n`);
+    for (let i = relief.sommets.length - 1; i >= 0; i--) {
+      const s = relief.sommets[i];
+      console.log(
+        `  montagne ${i + 1} · sommet ${fmt(s.sommet)} · de ${fmt(s.de)} à ${fmt(s.a)} · ` +
+          `${s.part.toFixed(0)} % du volume`
+      );
+      const col = relief.cols[i - 1];
+      if (col) {
+        console.log(
+          `      ↕ col ${fmt(col.bas)} – ${fmt(col.haut)} (${col.ticks} ticks) · ` +
+            `creux à ${col.creux.toFixed(0)} % du plus petit des deux sommets`
+        );
+      }
     }
-    const dire = (l: number[]) => (l.length ? l.sort((a, b) => b - a).map((p) => fmt(prixDe(p))).join("  ") : "aucun");
-    console.log(`\n  HVN (volume accepté) : ${dire(hvn)}`);
-    console.log(`  LVN (volume refusé)  : ${dire(lvn)}`);
+    if (!relief.cols.length) {
+      console.log("  Une seule distribution : pas de col, le volume fait un seul bloc.");
+    }
 
     // Où tombent les lignes tracées à la main, en part du volume du palier.
     if (niveaux.length) {
@@ -177,10 +311,18 @@ Comment lire :
         revient parce que c'est là que les deux camps se sont mis d'accord.
   VA    les 70 % du volume autour du POC. Au-dessus du VAH ou sous le VAL, le
         prix est hors de la zone où il a passé l'essentiel de son temps.
-  HVN   un palier plus échangé que ses deux voisins : un prix accepté, donc un
-        endroit où le prix ralentit et fait des allers-retours.
-  LVN   un palier moins échangé que ses deux voisins : un prix refusé, traversé
-        vite. C'est là que les mouvements s'accélèrent.
+  montagne  une distribution : un prix autour duquel le marché s'est arrêté et
+            a traité. Le prix y ralentit et fait des allers-retours.
+  col       entre deux montagnes, un prix traversé sans qu'on y traite, parce
+            que personne n'était d'accord pour traiter là. C'est le creux :
+            le prix le repasse vite, dans les deux sens. « creux à 4 % » veut
+            dire qu'il ne s'y est échangé que 4 % de ce qui s'échange au plus
+            petit des deux sommets voisins — un vide franc.
+
+  Ce qui sépare une montagne d'une bosse sur un flanc, c'est la proéminence :
+  de combien il faut redescendre avant de pouvoir remonter plus haut. Le seuil
+  est à 20 % du sommet le plus haut ; RELIEF=0.1 en montre davantage, RELIEF=0.3
+  seulement les grandes séparations.
 
   L'unité de temps du graphique n'entre pas là-dedans : le profil est construit
   sur les transactions, pas sur des bougies.`);
