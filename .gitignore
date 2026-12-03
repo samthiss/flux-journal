@@ -56,3 +56,4 @@ next-env.d.ts
 # staging output of scripts/migrate-base44-charts.sh — 78MB of images to be
 # uploaded to the volume, not committed, for the same reason as above
 /out-base44
+__pycache__/

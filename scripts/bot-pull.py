@@ -8,17 +8,22 @@ pas l'appeler, donc c'est lui qui interroge le journal. Il demande les ordres
 accusé qui marque la ligne dans Ordres du jour et déclenche la notification
 sur le téléphone.
 
-À faire :
+Pour le lancer : **double-clic sur `scripts/bot.command`**. Rien à taper, rien
+à retrouver, et le terminal peut être fermé et rouvert sans rien reposer.
 
-  1. poser les deux variables d'environnement :
+L'adresse et la clé sont lues dans `~/volfix-bot/config.env`, le fichier qui
+était déjà là à côté du bot :
 
-       export JOURNAL_URL=https://…up.railway.app
-       export BOT_API_KEY=…            # la même que sur Railway
+    export JOURNAL_URL=https://…up.railway.app
+    export BOT_API_KEY=…
 
-  2. lancer :  python3 scripts/bot-pull.py
+C'étaient avant deux `export` à refaire dans chaque terminal — d'où l'habitude
+d'aller rechercher la commande quelque part. Les variables d'environnement
+marchent toujours et gardent la priorité, pour viser un autre serveur le temps
+d'un essai sans toucher au fichier.
 
-Rien d'autre à configurer. Les deux listes sont vides la plupart du temps,
-donc interroger toutes les vingt secondes ne coûte rien.
+Les deux listes sont vides la plupart du temps, donc interroger toutes les
+vingt secondes ne coûte rien.
 
 Ce que le bot VolFix reçoit : une ligne dans ~/volfix-bot/signal.txt,
 « 6B LONG 1.3863 MAGENTA » pour poser ou « ANNULER 6B LONG » pour retirer.
@@ -52,8 +57,50 @@ FICHIER_SIGNAL = os.path.expanduser("~/volfix-bot/signal.txt")
 # l'échelle calibrée, marché non calibré. Lu juste après la consommation.
 FICHIER_ERREUR = os.path.expanduser("~/volfix-bot/erreur.txt")
 
-JOURNAL = os.environ.get("JOURNAL_URL", "").rstrip("/")
-CLE = os.environ.get("BOT_API_KEY", "")
+# L'adresse et la clé, écrites une fois. Le terminal peut être fermé et
+# rouvert : il n'y a plus rien à reposer avant de lancer.
+#
+# C'est le fichier qui existait déjà à côté du bot, en forme de script shell
+# (« export JOURNAL_URL=… »), parce qu'on le passait à `source`. On le relit
+# tel quel au lieu d'en inventer un deuxième : deux endroits pour la même clé,
+# c'est la panne du jour où l'un des deux change.
+FICHIER_CONFIG = os.path.expanduser("~/volfix-bot/config.env")
+
+
+def config() -> dict[str, str]:
+    """Ce qu'il y a dans `config.env`, ou rien.
+
+    On ne lit que des lignes `CLE=valeur`, avec ou sans `export`, et on ne
+    déroule pas les guillemets au-delà d'une paire qui entoure toute la
+    valeur : ce n'est pas un interpréteur shell, juste de quoi retrouver deux
+    chaînes. Un fichier absent ou illisible ne fait pas planter — on tombe sur
+    le message plus bas, qui dit quoi faire.
+    """
+    valeurs: dict[str, str] = {}
+    try:
+        with open(FICHIER_CONFIG) as f:
+            lignes = f.readlines()
+    except (FileNotFoundError, OSError, UnicodeDecodeError):
+        return valeurs
+    for ligne in lignes:
+        ligne = ligne.strip()
+        if not ligne or ligne.startswith("#") or "=" not in ligne:
+            continue
+        cle, _, valeur = ligne.partition("=")
+        cle = cle.removeprefix("export").strip()
+        valeur = valeur.strip()
+        if len(valeur) >= 2 and valeur[0] == valeur[-1] and valeur[0] in "\"'":
+            valeur = valeur[1:-1]
+        if cle:
+            valeurs[cle] = valeur
+    return valeurs
+
+
+CONF = config()
+# L'environnement garde la priorité : viser un autre serveur le temps d'un
+# essai ne doit pas obliger à réécrire le fichier.
+JOURNAL = (os.environ.get("JOURNAL_URL") or CONF.get("JOURNAL_URL", "")).rstrip("/")
+CLE = os.environ.get("BOT_API_KEY") or CONF.get("BOT_API_KEY", "")
 PERIODE = 20  # secondes entre deux interrogations
 DELAI = 10  # secondes avant d'abandonner un appel
 # Le temps laissé au bot : son execute_trade fait huit à dix secondes de clics,
@@ -62,7 +109,15 @@ ATTENTE_AVANT = 60.0  # pour qu'il finisse le signal précédent
 ATTENTE_APRES = 45.0  # pour qu'il lise le nôtre
 
 if not JOURNAL or not CLE:
-    sys.exit("Il manque JOURNAL_URL ou BOT_API_KEY.")
+    manque = " et ".join(n for n, v in (("JOURNAL_URL", JOURNAL), ("BOT_API_KEY", CLE)) if not v)
+    sys.exit(
+        f"Il manque {manque}.\n\n"
+        f"Écris-les une fois dans {FICHIER_CONFIG} :\n\n"
+        "  export JOURNAL_URL=https://…up.railway.app\n"
+        "  export BOT_API_KEY=…\n\n"
+        "La clé est celle de Railway (variable BOT_API_KEY). Après ça, le bot\n"
+        "se lance en double-cliquant scripts/bot.command, sans rien taper."
+    )
 
 ENTETES = {"X-Bot-Key": CLE, "Content-Type": "application/json"}
 
