@@ -124,6 +124,29 @@ export type Rules = {
    */
   vwapFar?: number | null;
   /**
+   * L'AMPLITUDE maximale de la VWAP, en ticks, pour que le trade soit pris.
+   *
+   * `max − min` de la VWAP sur `settings.vwapFenetre` minutes avant le
+   * remplissage. Autre chose que la pente : une VWAP qui monte puis redescend
+   * a une pente nulle et une grande amplitude. C'est l'amplitude qui dit si
+   * la VWAP se calme — la confirmation que le trader cherche le 03.12.2026,
+   * « le marché perd sa force et forme une range ».
+   *
+   * Demande `settings.vwapAmpli`. Une minute sans mesure complète n'est pas
+   * « stable », elle est inconnue : le trade est écarté plutôt qu'accepté,
+   * sinon un trou dans le volume inventerait des entrées.
+   */
+  vwapAmpliMax?: number | null;
+  /**
+   * Le temps minimal, en minutes, entre le PREMIER contact de la séquence et
+   * le remplissage. C'est la durée pendant laquelle le prix a travaillé la
+   * zone : rebond, retour, allers-retours autour de la ligne.
+   *
+   * Demande une confirmation par rebond (`settings.rebond`), sans quoi le
+   * premier contact est le remplissage et l'attente est toujours nulle.
+   */
+  attenteMin?: number | null;
+  /**
    * De quel côté du niveau la VWAP doit être, sans condition de distance.
    *
    *   +1  la VWAP du côté de la cible : on achète SOUS la valeur du jour.
@@ -195,6 +218,10 @@ export type Settings = {
    * `rules.vwapFar` lit. NaN là où la séance n'a encore rien échangé.
    */
   vwap?: Float64Array | null;
+  /** L'amplitude de la VWAP à chaque minute, pour `rules.vwapAmpliMax`. */
+  vwapAmpli?: Float64Array | null;
+  /** Le rebond exigé entre les deux contacts, en ticks. 0 = pas de confirmation. */
+  rebond?: number | null;
 };
 
 export type Fill = { through: number; cancelOnMiss?: boolean };
@@ -236,9 +263,30 @@ export type Trade = {
   mfe: number;
   mae: number;
   give: number;
+  /**
+   * L'instant du PREMIER contact de la séquence qui a mené à ce trade, quand
+   * une confirmation par rebond est demandée ; l'instant du remplissage
+   * sinon. `t − premier` est le temps que le prix a passé à travailler la
+   * zone, ce que `rules.attenteMin` exige.
+   */
+  premier: number;
 };
 
-type Touch = { start: number; end: number; dir: 1 | -1; zone: number };
+type Touch = {
+  start: number;
+  end: number;
+  dir: 1 | -1;
+  zone: number;
+  /**
+   * L'index du PREMIER contact de la séquence, quand une confirmation est
+   * demandée. Sans confirmation, c'est `start` lui-même.
+   *
+   * `start − premier` donne donc le temps, en minutes, que le prix a passé à
+   * travailler la zone avant que le trade existe — le rebond et le retour.
+   * C'est ce que `rules.attenteMin` lit.
+   */
+  premier: number;
+};
 
 export const EXIT_LABELS: Record<ExitKind, string> = {
   fixed: "TP1/TP2 fixes",
@@ -315,7 +363,27 @@ function newsLookup(events: NewsEvent[], windowMin: number) {
 }
 
 /** Every time price came back to a level, and from which side. */
-export function findTouches(b: Bars, level: number, tick: number, rearmTicks: number, maxOffset: number): Touch[] {
+export function findTouches(
+  b: Bars,
+  level: number,
+  tick: number,
+  rearmTicks: number,
+  maxOffset: number,
+  /**
+   * La CONFIRMATION demandée avant qu'une touche compte, en ticks de rebond.
+   *
+   * L'idée du trader, le 03.12.2026 : ne pas entrer au premier contact.
+   * Attendre que le prix vienne sur la zone, en reparte d'au moins `rebond`
+   * ticks du côté d'où il venait, puis revienne une deuxième fois. C'est ce
+   * deuxième contact qui ouvre la touche.
+   *
+   * `0` ou absent : le comportement de toujours, le premier contact ouvre.
+   *
+   * L'armement n'est consommé qu'au contact qui compte vraiment, sinon le
+   * rebond réarmerait la zone et la séquence ne pourrait jamais se terminer.
+   */
+  rebondTicks = 0
+): Touch[] {
   const out: Touch[] = [];
   const eps = tick * 1e-3;
   const rearm = rearmTicks * tick;
@@ -323,6 +391,14 @@ export function findTouches(b: Bars, level: number, tick: number, rearmTicks: nu
   const reach = Math.max(0, maxOffset) * tick;
   let armed: 0 | 1 | -1 = 0;
   let open: Touch | null = null;
+  /*
+    L'attente de confirmation : `premier` est l'index du premier contact, et
+    `rebondu` dit si le prix s'est depuis éloigné d'assez de ticks pour que le
+    retour compte. Tant que la séquence court, l'armement est gardé — il n'est
+    consommé que par le contact qui ouvre vraiment la touche.
+  */
+  let premier = -1;
+  let rebondu = false;
   const n = b.t.length;
   for (let i = 0; i < n; i++) {
     const lo = b.l[i];
@@ -336,14 +412,36 @@ export function findTouches(b: Bars, level: number, tick: number, rearmTicks: nu
         open = null;
       }
       armed = side;
+      // Reparti au loin : la séquence de confirmation en cours est abandonnée,
+      // ce n'est plus un travail de la zone mais un nouvel éloignement.
+      premier = -1;
+      rebondu = false;
       continue;
     }
     if (armed && !open) {
       const touched = armed === 1 ? lo <= level + reach + eps : hi >= level - reach - eps;
-      if (touched) {
-        open = { start: i, end: n, dir: armed, zone: level };
-        armed = 0;
+      if (!touched) {
+        /*
+          Entre deux contacts : le rebond se mesure du côté d'où le prix
+          venait. Armée pour un achat, le prix était au-dessus, donc le rebond
+          est vers le haut.
+        */
+        if (rebondTicks && premier >= 0 && !rebondu) {
+          const loin = armed === 1 ? hi - level : level - lo;
+          if (loin >= rebondTicks * tick - eps) rebondu = true;
+        }
+        continue;
       }
+      if (rebondTicks && premier < 0) {
+        // Premier contact : on note l'instant et on attend le rebond.
+        premier = i;
+        continue;
+      }
+      if (rebondTicks && !rebondu) continue;
+      open = { start: i, end: n, dir: armed, zone: level, premier: premier >= 0 ? premier : i };
+      armed = 0;
+      premier = -1;
+      rebondu = false;
     }
   }
   if (open) out.push(open);
@@ -416,7 +514,11 @@ export function simulate(
     // Taken at a minute's close, the trade did not live through that minute.
     const x = excursion(b, confirmed ? Math.min(fill + 1, exit) : fill, exit, tp1At, d, entry, tick, cfg, kind, ticks, out);
     const r = (v: number) => Math.round(v * 10) / 10;
-    return { t: b.t[fill], end: b.t[exit], zone: touch.zone, dir: d, ticks: r(ticks), out, mfe: r(x.mfe), mae: r(x.mae), give: r(x.give) };
+    return {
+      t: b.t[fill], end: b.t[exit], zone: touch.zone, dir: d, ticks: r(ticks), out,
+      mfe: r(x.mfe), mae: r(x.mae), give: r(x.give),
+      premier: b.t[touch.premier ?? fill],
+    };
   };
 
   if (!confirmed && against(fill, sl)) return done(-cfg.sl, "SL", fill, -1);
@@ -970,6 +1072,20 @@ export async function analyse(
     // La VWAP au moment du remplissage, du bon côté du niveau et assez loin.
     // Rien à dire tant que la séance n'a pas échangé : un trade n'est pas
     // écarté faute de mesure.
+    /*
+      L'amplitude de la VWAP, et le temps passé à travailler la zone : les deux
+      conditions de confirmation du 03.12.2026. Une amplitude non mesurée
+      écarte le trade au lieu de le laisser passer — un trou dans le volume ne
+      doit pas valoir « stable ».
+    */
+    if (r.vwapAmpliMax !== null && r.vwapAmpliMax !== undefined && settings.vwapAmpli) {
+      const a = settings.vwapAmpli[barAt(t)];
+      if (!Number.isFinite(a) || a > r.vwapAmpliMax + 1e-9) return false;
+    }
+    if (r.attenteMin) {
+      const attendu = (t - tr.premier) / 60000;
+      if (attendu < r.attenteMin - 1e-9) return false;
+    }
     if (r.vwapFar && settings.vwap) {
       const v = settings.vwap[barAt(t)];
       if (Number.isFinite(v) && ((v - tr.zone) * tr.dir) / tick < r.vwapFar - 1e-6) return false;
@@ -1043,7 +1159,9 @@ export async function analyse(
   // Without a calendar there is nothing to filter on: only "all" is run.
   const modes: NewsMode[] = lookup ? (grid.newsModes?.length ? grid.newsModes : ["all"]) : ["all"];
   const maxOffset = Math.max(...grid.offsets, 0);
-  const touches = zones.flatMap((z) => findTouches(b, z, tick, settings.rearm, maxOffset)).sort((a, c) => a.start - c.start);
+  const touches = zones
+    .flatMap((z) => findTouches(b, z, tick, settings.rearm, maxOffset, settings.rebond ?? 0))
+    .sort((a, c) => a.start - c.start);
   const configs = configsOf(grid);
   const all: { cfg: Config; trades: Trade[]; s: ConfigStats }[] = [];
 

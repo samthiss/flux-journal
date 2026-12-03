@@ -34,7 +34,7 @@ const FENETRE = Number(process.env.FENETRE) || 30;
 /** Les frais aller-retour par contrat, par paire, comme le carnet les compte. */
 const FRAIS: Record<string, number> = { "6B": 3.22, "6E": 3.22, "6N": 3.22, "6C": 3.22, ZN: 1.52, ZS: 4.12, ZW: 4.12 };
 
-type Cas = { pente: number; dollars: number; gagne: boolean; symbol: string };
+type Cas = { pente: number; ampli: number; dollars: number; gagne: boolean; symbol: string };
 
 (async () => {
   const livre = JSON.parse(readFileSync("prisma/databento-results.json", "utf8")) as {
@@ -90,7 +90,31 @@ type Cas = { pente: number; dollars: number; gagne: boolean; symbol: string };
       }
       // En ticks par heure, et dans le sens du trade.
       const pente = (((a - c) / spec.tickSize) * (60 / FENETRE)) * dir;
-      cas.push({ pente, dollars: tr[1] * p.result.tickValue * lots - frais, gagne: tr[1] > 0, symbol: p.symbol });
+      /*
+        L'AMPLITUDE : max − min de la VWAP sur la fenêtre, en ticks. Autre
+        chose que la pente, et c'est le point — une VWAP qui monte puis
+        redescend a une pente nulle et une grande amplitude. C'est l'amplitude
+        qui dit si la VWAP part en range, donc si le marché perd sa force.
+        Pas de sens à lui donner : elle est positive par construction.
+      */
+      let hi = -Infinity;
+      let lo = Infinity;
+      let trou = false;
+      for (let k = j; k <= i; k++) {
+        const v = vwap[k];
+        if (!Number.isFinite(v)) {
+          trou = true;
+          break;
+        }
+        if (v > hi) hi = v;
+        if (v < lo) lo = v;
+      }
+      if (trou) {
+        sansVwap++;
+        continue;
+      }
+      const ampli = (hi - lo) / spec.tickSize;
+      cas.push({ pente, ampli, dollars: tr[1] * p.result.tickValue * lots - frais, gagne: tr[1] > 0, symbol: p.symbol });
     }
   }
 
@@ -130,6 +154,35 @@ type Cas = { pente: number; dollars: number; gagne: boolean; symbol: string };
     const d = l.reduce((a, x) => a + x.dollars, 0);
     console.log(
       `  ${noms[k].padEnd(34)} │ ${String(l.length).padStart(6)} │ ` +
+        `${((100 * l.filter((x) => x.gagne).length) / l.length).toFixed(0).padStart(7)} % │ ` +
+        `${d.toFixed(0).padStart(7)} $ │ ${(d / l.length).toFixed(0).padStart(7)} $`
+    );
+  }
+
+  /* ───── L'amplitude, la mesure qu'il demande ───── */
+  const triA = [...cas].map((x) => x.ampli).sort((x, y) => x - y);
+  const qa = (part: number) => triA[Math.floor(part * (triA.length - 1))];
+  console.log(
+    `\n  AMPLITUDE de la VWAP sur ${FENETRE} min (max − min, en ticks) :\n` +
+      `  médiane ${qa(0.5).toFixed(1)} tk · q10 ${qa(0.1).toFixed(1)} · q25 ${qa(0.25).toFixed(1)} · ` +
+      `q75 ${qa(0.75).toFixed(1)} · q90 ${qa(0.9).toFixed(1)} tk`
+  );
+  console.log("\n  amplitude                          │ trades │ gagnants │   total │ par trade");
+  console.log("  ───────────────────────────────────┼────────┼──────────┼─────────┼──────────");
+  const bornesA = [0, qa(0.2), qa(0.4), qa(0.6), qa(0.8), Infinity];
+  const nomsA = [
+    "VWAP la plus PLATE (20 % du bas)",
+    "plate",
+    "moyenne",
+    "mouvante",
+    "VWAP la plus MOUVANTE (20 % du haut)",
+  ];
+  for (let k = 0; k < nomsA.length; k++) {
+    const l = cas.filter((x) => x.ampli >= bornesA[k] && x.ampli < bornesA[k + 1]);
+    if (!l.length) continue;
+    const d = l.reduce((a, x) => a + x.dollars, 0);
+    console.log(
+      `  ${nomsA[k].padEnd(34)} │ ${String(l.length).padStart(6)} │ ` +
         `${((100 * l.filter((x) => x.gagne).length) / l.length).toFixed(0).padStart(7)} % │ ` +
         `${d.toFixed(0).padStart(7)} $ │ ${(d / l.length).toFixed(0).padStart(7)} $`
     );
