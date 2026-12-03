@@ -192,7 +192,7 @@ function rebonds(h1: H1[], tick: number): Map<number, number> {
   return compte;
 }
 
-type Trade = { ticks: number; dollars: number; gagne: boolean; t: number };
+type Trade = { ticks: number; dollars: number; gagne: boolean; t: number; rTicks: number; risque: number; lots: number; resolu: boolean };
 
 type Reglage = { nbRebonds: number; fois: number; rr: number };
 
@@ -439,7 +439,7 @@ type Reglage = { nbRebonds: number; fois: number; rr: number };
             if (!resolu) sortie = b.c[borne.a];
             const ticks = ((sortie - entree) * dir) / tick;
             const dollars = ticks * vt * lots - FRAIS * lots;
-            trades.push({ ticks, dollars, gagne, t: b.t[i] });
+            trades.push({ ticks, dollars, gagne, t: b.t[i], rTicks, risque: rTicks * vt * lots, lots, resolu });
             pris = true;
 
             if (detail && montres < detail) {
@@ -463,10 +463,40 @@ type Reglage = { nbRebonds: number; fois: number; rr: number };
 
     const mois = (jours.length - FENETRE) / 21;
     const milieu = (b.t[0] + b.t[b.t.length - 1]) / 2;
+    const medi = (l: number[]) => (l.length ? [...l].sort((x, y) => x - y)[Math.floor(l.length / 2)] : 0);
     const bilan = (l: Trade[]) => {
       const d = l.reduce((a, x) => a + x.dollars, 0);
       const g = l.filter((x) => x.gagne).length;
-      return { n: l.length, dollars: d, mensuel: d / mois, taux: l.length ? (100 * g) / l.length : 0 };
+      const gains = l.filter((x) => x.gagne).map((x) => x.dollars);
+      const pertes = l.filter((x) => !x.gagne).map((x) => x.dollars);
+      return {
+        n: l.length,
+        dollars: d,
+        mensuel: d / mois,
+        taux: l.length ? (100 * g) / l.length : 0,
+        /*
+          Le taux sur les trades RÉSOLUS seuls. Les deux comptent, et les
+          confondre trompe : un trade sorti à la clôture sans avoir touché ni
+          cible ni stop n'est pas « perdu », il est inachevé, et le mettre avec
+          les perdants fait passer 60 % pour 45 %.
+        */
+        tauxResolus: l.filter((x) => x.resolu).length ? (100 * g) / l.filter((x) => x.resolu).length : 0,
+        parTrade: l.length ? d / l.length : 0,
+        slTicks: medi(l.map((x) => x.rTicks)),
+        slDollars: medi(l.map((x) => x.risque)),
+        lots: medi(l.map((x) => x.lots)),
+        gainMed: medi(gains),
+        perteMed: medi(pertes),
+        /*
+          Les trades qui n'ont touché ni la cible ni le stop et sont sortis à la
+          clôture de la séance. Ils comptent comme perdants dans le taux de
+          réussite, mais leur PnL n'est ni +R ni −R : si le seul réglage positif
+          tire son gain de ceux-là, « la cible à 1R marche » serait faux.
+        */
+        nonResolus: l.filter((x) => !x.resolu).length,
+        dollarsNonResolus: l.filter((x) => !x.resolu).reduce((a, x) => a + x.dollars, 0),
+        dollarsResolus: l.filter((x) => x.resolu).reduce((a, x) => a + x.dollars, 0),
+      };
     };
 
     if (DETAIL) {
@@ -489,11 +519,25 @@ type Reglage = { nbRebonds: number; fois: number; rr: number };
           candidats.push({ r, h1, h2 });
           console.log(
             `  ${String(nbRebonds || "brut").padStart(7)}  ${String(fois).padStart(2)}×  ${String(rr).padStart(4)}R │ ` +
-              `${String(h1.n).padStart(4)} tr ${h1.taux.toFixed(0).padStart(3)} % ${h1.mensuel.toFixed(0).padStart(7)} $/mois │ ` +
-              `${String(h2.n).padStart(4)} tr ${h2.taux.toFixed(0).padStart(3)} % ${h2.mensuel.toFixed(0).padStart(7)} $/mois`
+              `${String(h1.n).padStart(4)} tr ${h1.taux.toFixed(0).padStart(3)} % ${h1.mensuel.toFixed(0).padStart(7)} $/m ${h1.parTrade.toFixed(0).padStart(6)} $/tr │ ` +
+              `${String(h2.n).padStart(4)} tr ${h2.taux.toFixed(0).padStart(3)} % ${h2.mensuel.toFixed(0).padStart(7)} $/m ${h2.parTrade.toFixed(0).padStart(6)} $/tr`
           );
         }
       }
+    }
+
+    // D'où vient l'argent, pour chaque réglage à 1R : de la cible, ou des
+    // sorties à la clôture ?
+    console.log("\n  Décomposition sur la 2ᵈᵉ moitié (cible 1R seulement) :");
+    for (const c of candidats.filter((x) => x.r.rr === 1)) {
+      const h = c.h2;
+      console.log(
+        `    ${String(c.r.nbRebonds || "brut").padStart(5)} ${c.r.fois}× · ${String(h.n).padStart(3)} tr · ` +
+          `${h.taux.toFixed(0).padStart(3)} % sur tout · ${h.tauxResolus.toFixed(0).padStart(3)} % sur les résolus · ` +
+          `total ${h.dollars.toFixed(0).padStart(6)} $ = ` +
+          `${h.dollarsResolus.toFixed(0).padStart(6)} $ résolus + ${h.dollarsNonResolus.toFixed(0).padStart(5)} $ ` +
+          `sur ${h.nonResolus} sorties à la clôture`
+      );
     }
 
     const utiles = candidats.filter((c) => c.h1.n >= 10);
@@ -503,7 +547,10 @@ type Reglage = { nbRebonds: number; fois: number; rr: number };
         `\n  Choisi sur la 1ʳᵉ moitié : ${meilleur.r.nbRebonds || "brut"} rebonds, ${meilleur.r.fois}×, ${meilleur.r.rr}R ` +
           `→ ${meilleur.h1.mensuel.toFixed(0)} $/mois\n` +
           `  Ce qu'il donne sur la 2ᵈᵉ, qu'il n'a pas vue : ${meilleur.h2.mensuel.toFixed(0)} $/mois ` +
-          `sur ${meilleur.h2.n} trades`
+          `sur ${meilleur.h2.n} trades, ${meilleur.h2.parTrade.toFixed(0)} $ par trade\n` +
+          `  Le trade typique : stop ${meilleur.h2.slTicks.toFixed(0)} ticks · ${meilleur.h2.lots.toFixed(0)} lots · ` +
+          `${meilleur.h2.slDollars.toFixed(0)} $ de risque · gain médian ${meilleur.h2.gainMed.toFixed(0)} $ · ` +
+          `perte médiane ${meilleur.h2.perteMed.toFixed(0)} $`
       );
     }
   }
