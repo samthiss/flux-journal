@@ -461,6 +461,8 @@ export default function TradingPlan({
     rang: number;
     /** La zone la plus proche, écrite, et la distance en ticks. */
     zone: string;
+    /** Le même niveau en nombre : l'écrit ne se compare pas à un prix. */
+    niveau: number;
     ticks: number;
     /** « 7/30 ticks » quand la zone attend son réarmement, et l'écart seul pour la jauge. */
     attente: string | null;
@@ -477,10 +479,10 @@ export default function TradingPlan({
     const siens = orders.filter((o) => o.day === day && o.symbol === p.symbol);
     const fini = siens.find((o) => o.status === "filled" || o.status === "closed");
     const vivant = siens.find((o) => o.status === "pending" || o.status === "proposed");
-    const vide = { p, zone: "", ticks: 0, attente: null, ecart: null, touchee: null, ordre: null, dormant: null };
+    const vide = { p, zone: "", niveau: NaN, ticks: 0, attente: null, ecart: null, touchee: null, ordre: null, dormant: null };
 
     if (vivant)
-      return { ...vide, rang: 0, zone: px(vivant.level, p.symbol), ordre: `${vivant.status === "proposed" ? "préparé" : "posé"} ${px(vivant.level, p.symbol)}` };
+      return { ...vide, rang: 0, zone: px(vivant.level, p.symbol), niveau: vivant.level, ordre: `${vivant.status === "proposed" ? "préparé" : "posé"} ${px(vivant.level, p.symbol)}` };
     if (fini) return { ...vide, rang: 4, dormant: "a déjà tradé aujourd'hui" };
     if (!q) return { ...vide, rang: 5, dormant: "aucune cotation" };
 
@@ -491,17 +493,17 @@ export default function TradingPlan({
     const ticks = Math.abs(q.ticks);
     const usee = touchees[p.symbol]?.[String(L)];
 
-    if (ecarteeParLOuverture(ouvertures[p.symbol], L, p.tick)) return { ...vide, rang: 3, zone, ticks };
+    if (ecarteeParLOuverture(ouvertures[p.symbol], L, p.tick)) return { ...vide, rang: 3, zone, niveau: L, ticks };
     if (consommee(usee?.arme))
       return {
-        ...vide, rang: 1, zone, ticks,
+        ...vide, rang: 1, zone, niveau: L, ticks,
         attente: `${Math.round(usee!.ecart)}/${REARME_TICKS} ticks`,
         ecart: Math.round(usee!.ecart),
         touchee: Date.parse(usee!.at) || null,
       };
-    if (q.perimee) return { ...vide, rang: 4, zone, ticks, dormant: `prix figé, à ${ticks} ticks de ${zone}` };
-    if (ticks <= p.sl) return { ...vide, rang: ticks <= MARGE_TICKS ? 0 : 1, zone, ticks };
-    return { ...vide, rang: 2, zone, ticks };
+    if (q.perimee) return { ...vide, rang: 4, zone, niveau: L, ticks, dormant: `prix figé, à ${ticks} ticks de ${zone}` };
+    if (ticks <= p.sl) return { ...vide, rang: ticks <= MARGE_TICKS ? 0 : 1, zone, niveau: L, ticks };
+    return { ...vide, rang: 2, zone, niveau: L, ticks };
   });
   statuts.sort((a, b) => a.rang - b.rang || a.p.symbol.localeCompare(b.p.symbol));
 
@@ -757,7 +759,38 @@ export default function TradingPlan({
                   touchée {ctClock(s.touchee)} CT · {berClock(s.touchee)} BER
                 </span>
               )}
-              <span style={{ color: DIM, fontSize: 11, marginLeft: 10 }}>éloignée de {s.attente}</span>
+              {/*
+                « au plus loin », parce que c'est un MAXIMUM et pas la distance
+                du moment : il suffit qu'une bougie se tienne entièrement à 30
+                ticks, à n'importe quel instant, et le compteur garde le
+                meilleur essai même si le prix revient ensuite. Écrit « éloignée
+                de 28 » alors que le prix était à 16, ça se lisait comme une
+                distance vivante — le trader l'a relevé le 03.12.2026.
+              */}
+              <span style={{ color: DIM, fontSize: 11, marginLeft: 10 }}>au plus loin {s.attente}</span>
+              <span style={{ color: DIM, fontSize: 11, marginLeft: 10 }}>· à {s.ticks} ticks maintenant</span>
+              {/*
+                Dans quel SENS la zone reviendra. Elle se réarme du côté où le
+                prix se trouve : sous la ligne, c'est une vente qui s'arme, pas
+                un achat. Sans ça, « en attente de réarmement » laisse attendre
+                le trade qu'on vient de manquer — c'est ce qui a trompé le
+                trader sur 6C le 03.12.2026, où le prix avait traversé la zone
+                vers le bas et où il attendait un long.
+
+                Le sens vient du prix du moment, donc il se tait si la cotation
+                est périmée : annoncer un côté sur un prix d'il y a une heure
+                serait pire que de ne rien dire.
+              */}
+              {(() => {
+                const q = quotes[s.p.symbol];
+                if (!q || q.perimee) return null;
+                const vente = q.price < s.niveau;
+                return (
+                  <span style={{ color: ORANGE, fontSize: 11, marginLeft: 10, fontWeight: 700 }}>
+                    → reviendra en {vente ? "VENTE" : "ACHAT"}
+                  </span>
+                );
+              })()}
             </>,
             // La jauge se remplit vers le réarmement : à 30 ticks, la zone
             // repart. C'est une attente qui progresse, donc elle se montre.
