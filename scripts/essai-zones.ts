@@ -106,6 +106,20 @@ const SL_DEFAUT = Number(process.env.SL_DEFAUT) || 5;
  * plan n'autorise pas. HEURES=0-24 l'ouvre en entier, pour comparer.
  */
 const [H_DE, H_A] = (process.env.HEURES ?? "2-14").split("-").map(Number);
+/**
+ * D'où viennent les zones.
+ *
+ *   bosses   les bords des bosses du profil glissant, affinés sur les
+ *            rebonds. C'est la façon de tracer qu'il a décrite.
+ *   miennes  ses lignes tracées à la main, celles du carnet, sans y toucher.
+ *
+ * Les deux comptent, et c'est le second qui est le vrai test : la mécanique
+ * de confirmation — gros volume, trois clôtures, entrée au-delà, stop sous le
+ * dernier plus bas — vaut-elle quelque chose sur des niveaux dont on sait
+ * déjà qu'ils gagnent ? Si oui, c'est un ajout à ce qui marche ; si non, la
+ * mécanique est en cause et pas le tracé.
+ */
+const ZONES = process.env.ZONES === "miennes" ? "miennes" : "bosses";
 
 /** L'heure de Chicago de chaque bougie. */
 function heuresCT(t: Float64Array) {
@@ -284,9 +298,31 @@ type Reglage = {
           aucun qui atteigne le nombre demandé, la zone est écartée : le trader
           trace sur les rebonds, pas sur le volume seul.
         */
-        type Bord = { prix: number; dir: 1 | -1; vus: number };
+        /*
+          `dir` à null veut dire « le sens se décide à l'arrivée du prix ».
+          C'est le cas de ses lignes : une ligne tracée à la main n'a pas de
+          haut ni de bas, et son plan en déduit le sens de l'armement, donc du
+          côté par lequel le prix arrive. Les bords de bosse, eux, portent
+          leur sens : le haut vend, le bas achète.
+        */
+        type Bord = { prix: number; dir: 1 | -1 | null; vus: number };
         const bords: Bord[] = [];
-        for (const m of relief.sommets) {
+        /*
+          Ses lignes : chacune se joue dans les DEUX sens, parce qu'une ligne
+          tracée à la main n'a pas de haut ni de bas — c'est le prix qui
+          arrive dessus par un côté ou par l'autre. Le sens est donc celui du
+          rejet, pris sur la provenance, comme le fait son plan.
+        */
+        if (ZONES === "miennes") {
+          for (const L of pair.levels) {
+            let vus = 0;
+            const kL = Math.round(L / tick);
+            for (const [k, n] of tours) if (Math.abs(k - kL) <= AUTOUR && n > vus) vus = n;
+            if (r.nbRebonds > 0 && vus < r.nbRebonds) continue;
+            bords.push({ prix: L, dir: null, vus });
+          }
+        }
+        for (const m of ZONES === "bosses" ? relief.sommets : []) {
           for (const [brut, dir] of [
             [m.a, -1],
             [m.de, 1],
@@ -323,8 +359,10 @@ type Reglage = {
           bord: Bord; arrive: boolean; pocGros: number | null; tenus: number; volGros: number; moyGros: number;
           /** Le prix de l'ordre posé, en attente de remplissage. */
           ordre: number | null;
+          /** Le sens retenu : celui du bord, ou celui de la provenance. */
+          sens: 1 | -1 | null;
         };
-        const etats: Attente[] = bords.map((bord) => ({ bord, arrive: false, pocGros: null, tenus: 0, volGros: 0, moyGros: 0, ordre: null }));
+        const etats: Attente[] = bords.map((bord) => ({ bord, arrive: false, pocGros: null, tenus: 0, volGros: 0, moyGros: 0, ordre: null, sens: bord.dir }));
         let volCumul = 0;
         let nbMin = 0;
         let pris = false;
@@ -345,9 +383,22 @@ type Reglage = {
             const L = e.bord.prix;
             // 1. L'arrivée du prix sur le bord.
             if (!e.arrive) {
-              if (b.l[i] <= L && b.h[i] >= L) e.arrive = true;
+              if (b.l[i] <= L && b.h[i] >= L) {
+                e.arrive = true;
+                /*
+                  Le sens, quand le bord ne le porte pas : le prix venait d'en
+                  haut, on attend qu'il rebondisse vers le haut. La provenance
+                  est lue sur la clôture précédente, la seule information
+                  disponible à cet instant.
+                */
+                if (e.sens === null) {
+                  const avant = i > borne.de ? b.c[i - 1] : b.o[borne.de];
+                  e.sens = avant >= L ? 1 : -1;
+                }
+              }
               continue;
             }
+            if (e.sens === null) continue;
             /*
               2. Le gros volume dans la zone. Un NOUVEAU gros volume remplace
               le précédent et remet le maintien à zéro : « si un gros volume a
@@ -368,7 +419,7 @@ type Reglage = {
             }
             if (e.pocGros === null) continue;
             // 3. Les clôtures qui tiennent au-delà.
-            const tient = e.bord.dir === 1 ? b.c[i] > e.pocGros : b.c[i] < e.pocGros;
+            const tient = e.sens === 1 ? b.c[i] > e.pocGros : b.c[i] < e.pocGros;
             if (!tient) {
               // Le maintien a échoué : on attend un autre gros volume.
               e.pocGros = null;
@@ -385,7 +436,7 @@ type Reglage = {
               retour, et elle peut n'être jamais remplie : après trois clôtures
               au-dessus, le prix est souvent déjà plus haut.
             */
-            const dir = e.bord.dir;
+            const dir = e.sens;
             if (e.ordre === null) {
               // L'ordre naît APRÈS la clôture de cette minute : il ne peut pas
               // être rempli dedans. Le remplissage se joue à partir de la
@@ -492,6 +543,37 @@ type Reglage = {
 
     const mois = (jours.length - FENETRE) / 21;
     const milieu = (b.t[0] + b.t[b.t.length - 1]) / 2;
+    /*
+      Le drawdown tel que la prop firm le lit : sur le solde à la CLÔTURE de
+      chaque séance, jamais à l'intérieur de la journée. Et la pire journée,
+      parce que la limite journalière se juge là. Sans ces deux chiffres un
+      $/mois ne dit pas si le compte survit — c'est la mesure qui manquait à
+      tous les essais de la journée.
+    */
+    const LIMITE_JOUR = 500;
+    const LIMITE_DD = 2000;
+    const compte = (l: Trade[]) => {
+      const parJour = new Map<number, number>();
+      for (const x of l) {
+        const j = sessionDay(x.t);
+        parJour.set(j, (parJour.get(j) ?? 0) + x.dollars);
+      }
+      let eq = 0;
+      let haut = 0;
+      let dd = 0;
+      let pire = 0;
+      let depasses = 0;
+      for (const j of [...parJour.keys()].sort((a, c) => a - c)) {
+        const p = parJour.get(j)!;
+        if (p < pire) pire = p;
+        if (p + LIMITE_JOUR < 0) depasses++;
+        eq += p;
+        haut = Math.max(haut, eq);
+        dd = Math.max(dd, haut - eq);
+      }
+      return { dd, pire, depasses, seances: parJour.size };
+    };
+
     const medi = (l: number[]) => (l.length ? [...l].sort((x, y) => x - y)[Math.floor(l.length / 2)] : 0);
     const bilan = (l: Trade[]) => {
       const d = l.reduce((a, x) => a + x.dollars, 0);
@@ -544,12 +626,55 @@ type Reglage = {
       const t = bilan(tous);
       const h1 = bilan(tous.filter((x) => x.t < milieu));
       const h2 = bilan(tous.filter((x) => x.t >= milieu));
+      /*
+        La collision avec le plan. Le plan n'autorise QU'UN trade par jour et
+        par paire : un setup qui tombe une séance où les lignes ont déjà
+        tradé n'est pas un gain qui s'ajoute, c'est un trade qui prend la
+        place d'un autre — et sur ces marchés l'autre rapporte plus. C'est
+        donc cette colonne, et pas le $/mois, qui dit si l'idée vaut quelque
+        chose à côté de l'existant.
+      */
+      let collisions = 0;
+      let libres: Trade[] = [];
+      try {
+        const livre = JSON.parse(readFileSync("prisma/databento-results.json", "utf8")) as {
+          symbol: string; result: { top: { trades: number[][] }[] };
+        }[];
+        const sien = livre.find((x) => x.symbol === symbole)?.result.top[0];
+        if (sien?.trades?.length) {
+          const joursPlan = new Set(sien.trades.map((tr) => sessionDay(tr[0] * 60000)));
+          collisions = tous.filter((x) => joursPlan.has(sessionDay(x.t))).length;
+          // Les trades qui tombent une séance LIBRE : ceux-là s'ajoutent
+          // vraiment, les autres remplacent un trade qui rapporte plus.
+          libres = tous.filter((x) => !joursPlan.has(sessionDay(x.t)));
+        }
+      } catch {
+        collisions = -1;
+      }
       console.log(
         `${symbole.padEnd(3)} │ ${String(t.n).padStart(4)} tr (${(t.n / mois).toFixed(1).padStart(4)}/mois) │ ` +
           `${t.taux.toFixed(0).padStart(3)} % · ${t.tauxResolus.toFixed(0).padStart(3)} % résolus │ ` +
           `${t.mensuel.toFixed(0).padStart(6)} $/mois │ ${t.parTrade.toFixed(0).padStart(5)} $/tr │ ` +
-          `moitiés ${h1.mensuel.toFixed(0).padStart(6)} → ${h2.mensuel.toFixed(0).padStart(6)} $/mois`
+          `moitiés ${h1.mensuel.toFixed(0).padStart(6)} → ${h2.mensuel.toFixed(0).padStart(6)} $/mois │ ` +
+          `${String(collisions).padStart(3)} collisions (${((100 * collisions) / Math.max(t.n, 1)).toFixed(0)} %)`
       );
+      const c = compte(tous);
+      console.log(
+        `    compte : drawdown EOD ${c.dd.toFixed(0)} $${c.dd > LIMITE_DD ? ` AU-DESSUS DE ${LIMITE_DD}` : ` (sur ${LIMITE_DD})`} · ` +
+          `pire journée ${c.pire.toFixed(0)} $${c.pire + LIMITE_JOUR < 0 ? ` AU-DESSUS DE ${LIMITE_JOUR}` : ` (sur ${LIMITE_JOUR})`}` +
+          (c.depasses ? ` · ${c.depasses} journée(s) sous la limite` : "") +
+          ` · ${c.seances} séances tradées`
+      );
+      if (libres.length) {
+        const l = bilan(libres);
+        const l1 = bilan(libres.filter((x) => x.t < milieu));
+        const l2 = bilan(libres.filter((x) => x.t >= milieu));
+        console.log(
+          `    séances libres seules : ${String(l.n).padStart(3)} tr · ${l.taux.toFixed(0).padStart(3)} % · ` +
+            `${l.mensuel.toFixed(0).padStart(6)} $/mois · ${l.parTrade.toFixed(0).padStart(5)} $/tr · ` +
+            `moitiés ${l1.mensuel.toFixed(0).padStart(6)} → ${l2.mensuel.toFixed(0).padStart(6)}`
+        );
+      }
       continue;
     }
 
