@@ -1,25 +1,59 @@
 #!/bin/bash
-# Le pont vers le bot, en double-clic.
+# Le bot entier, en un double-clic : un seul terminal, les deux moitiés.
 #
-# Un fichier .command s'ouvre dans Terminal quand on le double-clique : c'est
-# la seule façon, sur ce Mac, de lancer le pont sans avoir à retrouver une
-# commande. L'adresse et la clé sont dans ~/volfix-bot/config.json, donc il
-# n'y a plus rien à reposer quand on ferme le terminal.
+# Il y a deux boucles, et il en faut deux : bot.py surveille signal.txt et
+# clique dans VolFix, bot-pull.py interroge le journal et écrit ce fichier. Le
+# serveur ne peut pas atteindre la machine, d'où le pull ; et le fichier vidé
+# est la poignée de main entre les deux. Ce que ce lanceur enlève, c'est
+# seulement d'avoir à ouvrir deux fenêtres et à reposer deux variables.
 #
-# Garde la fenêtre ouverte à la fin, même en cas d'erreur : sinon le message
-# qui dit quoi faire disparaît avec elle.
+# bot.py vit à côté du bot, hors du repo (~/volfix-bot), parce que c'est lui
+# qui porte la calibration de l'écran de CETTE machine.
+#
+# La fenêtre reste ouverte à la fin, y compris sur une erreur : sinon le
+# message qui dit quoi faire disparaît avec elle.
 
+BOT="$HOME/volfix-bot/bot.py"
 cd "$(dirname "$0")/.." || exit 1
 
-# Le Python de python3.org si on l'a — c'est celui qui fait tourner pyautogui
-# et celui dont les certificats ont été installés.
-PY=$(command -v python3 || command -v python)
+# Le Python de python.org : c'est le seul qui a pyautogui, et celui dont les
+# certificats ont été installés. `command -v` y mène déjà, mais on ne veut pas
+# tomber sur le python3 d'Apple le jour où le PATH change.
+PY=""
+for p in /usr/local/bin/python3 "$(command -v python3)" "$(command -v python)"; do
+  if [ -x "$p" ] && "$p" -c "import pyautogui" 2>/dev/null; then PY="$p"; break; fi
+done
 if [ -z "$PY" ]; then
-  echo "Python 3 introuvable sur cette machine."
+  echo "Aucun Python avec pyautogui sur cette machine — le bot ne peut pas cliquer."
+  echo "Essaie :  /usr/local/bin/python3 -m pip install pyautogui"
 else
-  "$PY" scripts/bot-pull.py
+  # Une seule copie de bot.py à la fois. Deux bots qui lisent le même
+  # signal.txt, ce sont deux ordres posés pour un seul signal.
+  if pgrep -f "volfix-bot/bot.py" >/dev/null; then
+    echo "bot.py tourne déjà ailleurs — je ne lance que le pont."
+  elif [ ! -f "$BOT" ]; then
+    echo "bot.py introuvable dans ~/volfix-bot — je ne lance que le pont."
+  else
+    # -u : sans ça les messages des deux boucles sortent par paquets, et on ne
+    # voit plus dans quel ordre les choses se sont passées.
+    "$PY" -u "$BOT" &
+    CLIQUEUR=$!
+    # Ctrl-C arrête les deux. Sans ce trap, le cliqueur survit à la fenêtre et
+    # c'est lui qu'on retrouve en train de poser un ordre le lendemain.
+    trap 'kill "$CLIQUEUR" 2>/dev/null' EXIT INT TERM
+    sleep 1
+  fi
+
+  "$PY" -u scripts/bot-pull.py
+
+  # Le cliqueur s'arrête AVANT l'invite de fin, pas en fermant la fenêtre :
+  # sinon il resterait en vie tout le temps que l'invite est à l'écran, prêt à
+  # cliquer un signal que plus personne ne surveille. Le trap reste comme
+  # filet pour les sorties qui ne passent pas par ici.
+  [ -n "$CLIQUEUR" ] && kill "$CLIQUEUR" 2>/dev/null
+  wait 2>/dev/null
 fi
 
 echo
-echo "— Le pont est arrêté. Tu peux fermer cette fenêtre. —"
+echo "— Tout est arrêté. Tu peux fermer cette fenêtre. —"
 read -r -n 1 -p "Entrée pour fermer… " _
