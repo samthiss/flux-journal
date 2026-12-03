@@ -38,6 +38,12 @@ const PALIERS = 48;
  * Réglable : `RELIEF=0.1 npx tsx scripts/profil-30j.ts ZW` en voit davantage.
  */
 const prominence = Number(process.env.RELIEF) || 0.2;
+/**
+ * Et jusqu'où le fond du col doit descendre, en part du plus petit des deux
+ * sommets qu'il sépare. Au-dessus, les deux sommets sont du même massif.
+ * Réglable : `CREUX=0.7` accepte des cols plus plats.
+ */
+const creuxMax = Number(process.env.CREUX) || 0.5;
 /** La largeur de la barre la plus longue, en caractères. */
 const LARGEUR = 46;
 
@@ -63,7 +69,7 @@ const jourEnDate = (j: number) => new Date(j * 86400000).toISOString().slice(0, 
  * qu'il faut redescendre d'au moins 20 % du maximum du profil pour qu'on parle
  * de deux montagnes et non d'une.
  */
-function montagnes(composite: Map<number, number>, bas: number, haut: number, tick: number, seuil: number) {
+function montagnes(composite: Map<number, number>, bas: number, haut: number, tick: number, seuil: number, creuxMax: number) {
   /*
     Une grille fine, puis un lissage sur trois cases. Sans lissage, un tick
     plus échangé que ses voisins par hasard crée un sommet ; sans grille fine,
@@ -113,17 +119,45 @@ function montagnes(composite: Map<number, number>, bas: number, haut: number, ti
   gardes.sort((a, b) => a - b);
 
   /*
-    Deux sommets gardés peuvent appartenir à la même montagne large si rien ne
-    les sépare vraiment ; la proéminence l'a déjà écarté. On borne chaque
-    montagne au creux qui la sépare de sa voisine, et aux extrêmes du profil
-    pour les deux du bout.
+    La proéminence ne suffit pas, et la première version s'est fait prendre :
+    sur 6C elle annonçait neuf montagnes séparées par des cols à 73 % de leurs
+    voisins. Un col à 73 %, ce n'est pas un creux, c'est une encoche entre deux
+    bosses de la même distribution — sur un marché où le volume est concentré,
+    une encoche peu profonde pèse quand même 20 % du maximum, donc elle passe.
+
+    Le second critère est RELATIF : il faut que le fond du col descende sous
+    `creuxMax` du plus petit des deux sommets. Sinon les deux sommets sont du
+    même massif et on garde le plus haut. On recommence jusqu'à ce que plus
+    rien ne fusionne, parce qu'une fusion change les voisins.
+  */
+  const creuxEntre = (a: number, b: number) => {
+    let c = a;
+    for (let i = a; i <= b; i++) if (h[i] < h[c]) c = i;
+    return c;
+  };
+  for (let encore = true; encore && gardes.length > 1; ) {
+    encore = false;
+    for (let g = 0; g + 1 < gardes.length; g++) {
+      const a = gardes[g];
+      const b = gardes[g + 1];
+      const c = creuxEntre(a, b);
+      if (h[c] > creuxMax * Math.min(h[a], h[b])) {
+        gardes.splice(h[a] < h[b] ? g : g + 1, 1);
+        encore = true;
+        break;
+      }
+    }
+  }
+
+  /*
+    Chaque montagne est ensuite bornée par les cols qui l'encadrent, et par les
+    extrêmes du profil pour les deux du bout.
   */
   const cols: { bas: number; haut: number; ticks: number; creux: number; de: number; a: number }[] = [];
   for (let g = 0; g + 1 < gardes.length; g++) {
     const a = gardes[g];
     const b = gardes[g + 1];
-    let creux = a;
-    for (let i = a; i <= b; i++) if (h[i] < h[creux]) creux = i;
+    const creux = creuxEntre(a, b);
     /*
       Le col n'est pas un point mais une zone : toutes les cases contiguës qui
       restent sous la moitié du plus petit des deux sommets. C'est cette zone
@@ -233,7 +267,7 @@ function montagnes(composite: Map<number, number>, bas: number, haut: number, ti
     );
 
     // Le relief avant l'histogramme : les cols y sont marqués au passage.
-    const relief = montagnes(composite, bas, haut, tick, prominence);
+    const relief = montagnes(composite, bas, haut, tick, prominence, creuxMax);
 
     const niveaux = PAIRS[symbole]?.levels ?? [];
     for (let p = Math.floor((haut - bas) / parPalier); p >= 0; p--) {
@@ -298,8 +332,21 @@ function montagnes(composite: Map<number, number>, bas: number, haut: number, ti
         const v = paliers.get(p) ?? 0;
         const part = (100 * v) / total;
         const rang = [...paliers.values()].filter((x) => x > v).length + 1;
-        const quoi = v > max * 0.25 ? "nœud de volume" : v < max * 0.15 ? "creux de volume" : "ni l'un ni l'autre";
-        console.log(`    ${fmt(L)} · ${part.toFixed(1)} % du volume · ${rang}ᵉ palier sur ${paliers.size} · ${quoi}`);
+        /*
+          Le classement vient du RELIEF, pas d'un seuil sur le volume du
+          palier. Un seuil absolu disait n'importe quoi : la ligne ZS 1199,00,
+          40ᵉ palier sur 51, passait pour un « nœud de volume » parce qu'elle
+          dépassait 25 % du maximum. Ce qui compte est l'endroit où elle tombe
+          dans la forme du profil.
+        */
+        const col = relief.cols.find((c) => L >= c.bas && L < c.haut);
+        const mont = relief.sommets.findIndex((s) => L >= s.de && L < s.a);
+        const ou = col
+          ? `DANS LE COL ${fmt(col.bas)}–${fmt(col.haut)} · creux à ${col.creux.toFixed(0)} %`
+          : mont >= 0
+            ? `montagne ${mont + 1} · à ${Math.round(Math.abs(L - relief.sommets[mont].sommet) / tick)} ticks du sommet`
+            : "entre deux, ni col ni montagne";
+        console.log(`    ${fmt(L)} · ${part.toFixed(1)} % du volume · ${rang}ᵉ palier sur ${paliers.size} · ${ou}`);
       }
     }
   }
@@ -319,10 +366,16 @@ Comment lire :
             dire qu'il ne s'y est échangé que 4 % de ce qui s'échange au plus
             petit des deux sommets voisins — un vide franc.
 
-  Ce qui sépare une montagne d'une bosse sur un flanc, c'est la proéminence :
-  de combien il faut redescendre avant de pouvoir remonter plus haut. Le seuil
-  est à 20 % du sommet le plus haut ; RELIEF=0.1 en montre davantage, RELIEF=0.3
-  seulement les grandes séparations.
+  Deux conditions pour qu'on parle de deux montagnes et non d'une :
+
+    - la PROÉMINENCE, celle des topographes : il faut redescendre d'au moins
+      20 % du plus haut sommet du profil avant de pouvoir remonter plus haut.
+      Une bosse sur le flanc du POC n'en a presque aucune. RELIEF= la règle.
+    - la PROFONDEUR du col, qui est relative : son fond doit descendre sous la
+      moitié du plus petit des deux sommets. Sans elle, sur un marché où le
+      volume est concentré, une encoche à 73 % de ses voisins pesait quand même
+      20 % du maximum et passait pour un col — 6C annonçait neuf montagnes au
+      lieu de cinq. CREUX= la règle.
 
   L'unité de temps du graphique n'entre pas là-dedans : le profil est construit
   sur les transactions, pas sur des bougies.`);
