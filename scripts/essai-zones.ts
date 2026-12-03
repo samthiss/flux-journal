@@ -528,6 +528,31 @@ type Reglage = {
       };
     };
 
+    /*
+      FIGE=1 : un seul réglage, aucun balayage. C'est le mode du
+      hors-échantillon — ce qui a été décidé sur ZN est transporté tel quel,
+      sans rien réajuster, parce que réajuster par marché reviendrait à
+      refaire 36 essais par marché et à retrouver du hasard partout.
+
+      Le réglage transporté est celui de sa description, avec la seule cible
+      qui ait survécu à quoi que ce soit : 2 rebonds, 4 × la moyenne de
+      séance, 3 clôtures de maintien, stop sous le dernier plus bas, 1R.
+    */
+    if (process.env.FIGE) {
+      const r: Reglage = { nbRebonds: 2, fois: 4, rr: 1, sortieMin: 0, tenue: 3, stop: "plusbas" };
+      const tous = jouer(r);
+      const t = bilan(tous);
+      const h1 = bilan(tous.filter((x) => x.t < milieu));
+      const h2 = bilan(tous.filter((x) => x.t >= milieu));
+      console.log(
+        `${symbole.padEnd(3)} │ ${String(t.n).padStart(4)} tr (${(t.n / mois).toFixed(1).padStart(4)}/mois) │ ` +
+          `${t.taux.toFixed(0).padStart(3)} % · ${t.tauxResolus.toFixed(0).padStart(3)} % résolus │ ` +
+          `${t.mensuel.toFixed(0).padStart(6)} $/mois │ ${t.parTrade.toFixed(0).padStart(5)} $/tr │ ` +
+          `moitiés ${h1.mensuel.toFixed(0).padStart(6)} → ${h2.mensuel.toFixed(0).padStart(6)} $/mois`
+      );
+      continue;
+    }
+
     if (DETAIL) {
       console.log(`\n═══ ${symbole} · cinq premiers trades · 2 rebonds, 3× la moyenne, 1,5R ═══`);
       jouer({ nbRebonds: 2, fois: 3, rr: 1.5 }, DETAIL);

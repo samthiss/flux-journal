@@ -123,6 +123,24 @@ export type Rules = {
    * Demande `settings.vwap`.
    */
   vwapFar?: number | null;
+  /**
+   * De quel côté du niveau la VWAP doit être, sans condition de distance.
+   *
+   *   +1  la VWAP du côté de la cible : on achète SOUS la valeur du jour.
+   *       C'est la lecture « retour à la moyenne », celle de `vwapFar` sans
+   *       sa distance.
+   *   −1  la VWAP de l'autre côté : on achète AU-DESSUS de la valeur, donc
+   *       dans le sens où la séance travaille. C'est le filtre qui, dans
+   *       l'étude ORB du 28.11.2026, a ajouté 200 à 400 $/mois sur les huit
+   *       réglages — le seul de toute la série à avoir produit un effet
+   *       constant et du bon côté. Il n'avait jamais été essayé sur les
+   *       niveaux tracés à la main.
+   *
+   * Distinct de `vwapFar`, qui exige une distance et a été mesuré perdant à
+   * tous les k : ici seul le côté compte, et le côté opposé n'avait jamais
+   * été testé.
+   */
+  vwapSens?: 1 | -1 | null;
 };
 export type Settings = {
   lots: number;
@@ -955,6 +973,15 @@ export async function analyse(
     if (r.vwapFar && settings.vwap) {
       const v = settings.vwap[barAt(t)];
       if (Number.isFinite(v) && ((v - tr.zone) * tr.dir) / tick < r.vwapFar - 1e-6) return false;
+    }
+    // Le côté seul, sans distance. Une VWAP posée exactement sur le niveau ne
+    // tranche rien et ne doit écarter personne.
+    if (r.vwapSens && settings.vwap) {
+      const v = settings.vwap[barAt(t)];
+      if (Number.isFinite(v)) {
+        const cote = Math.sign((v - tr.zone) * tr.dir);
+        if (cote !== 0 && cote !== r.vwapSens) return false;
+      }
     }
     if (r.hours || r.excludeHours?.length) {
       const h = exchangeHour(t);
