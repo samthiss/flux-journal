@@ -100,6 +100,12 @@ const AMPLITUDE = Number(process.env.AMPLITUDE) || 10;
  * ticks ou adapte si besoin ».
  */
 const SL_DEFAUT = Number(process.env.SL_DEFAUT) || 5;
+/**
+ * La fenêtre d'ordres du plan, en heures de Chicago : 2h à 14h. Sans elle le
+ * test posait des ordres à 1h50 et 3h55 du matin sur un carnet vide, ce que le
+ * plan n'autorise pas. HEURES=0-24 l'ouvre en entier, pour comparer.
+ */
+const [H_DE, H_A] = (process.env.HEURES ?? "2-14").split("-").map(Number);
 
 /** L'heure de Chicago de chaque bougie. */
 function heuresCT(t: Float64Array) {
@@ -192,9 +198,19 @@ function rebonds(h1: H1[], tick: number): Map<number, number> {
   return compte;
 }
 
-type Trade = { ticks: number; dollars: number; gagne: boolean; t: number; rTicks: number; risque: number; lots: number; resolu: boolean };
+type Trade = { ticks: number; dollars: number; gagne: boolean; t: number; rTicks: number; risque: number; lots: number; resolu: boolean; heure: number };
 
-type Reglage = { nbRebonds: number; fois: number; rr: number };
+type Reglage = {
+  nbRebonds: number;
+  fois: number;
+  rr: number;
+  /** Minutes au bout desquelles on sort si rien n'est touché. 0 = fin de séance. */
+  sortieMin?: number;
+  /** Combien de clôtures doivent tenir au-delà du gros volume. */
+  tenue?: number;
+  /** Où va le stop. */
+  stop?: "plusbas" | "gros" | "fixe";
+};
 
 (async () => {
   const symboles = (process.argv.slice(2).length ? process.argv.slice(2) : ["ZN"]).map((s) => s.toUpperCase());
@@ -321,6 +337,7 @@ type Reglage = { nbRebonds: number; fois: number; rr: number };
             volCumul += v;
             nbMin++;
           }
+          if (heures[i] < H_DE || heures[i] >= H_A) continue;
           if (exclues.has(heures[i])) continue;
 
           for (const e of etats) {
@@ -359,7 +376,7 @@ type Reglage = { nbRebonds: number; fois: number; rr: number };
               continue;
             }
             e.tenus++;
-            if (e.tenus < TENUE && e.ordre === null) continue;
+            if (e.tenus < (r.tenue ?? TENUE) && e.ordre === null) continue;
 
             /*
               4. L'ordre, à 1–2 ticks au-delà du prix du gros volume — le prix
@@ -394,22 +411,31 @@ type Reglage = { nbRebonds: number; fois: number; rr: number };
               haut en vente) : le dernier retournement H1 de la séance en cours
               ou de la veille, pris AVANT l'entrée.
             */
-            const h1Jour = bougiesH1(b, heures, borne.de, i);
             let stop = NaN;
-            for (let k = h1Jour.length - 2; k >= 1; k--) {
-              const c = h1Jour[k];
-              if (dir === 1) {
-                if (c.l < h1Jour[k - 1].l && c.l < h1Jour[k + 1].l && c.l < entree) {
-                  stop = c.l - tick;
+            const ouStop = r.stop ?? "plusbas";
+            if (ouStop === "gros") {
+              // Juste au-delà du prix du gros volume : si le marché repasse
+              // dessous, ce qui a confirmé la zone est démenti.
+              stop = e.pocGros - dir * tick;
+            } else if (ouStop === "fixe") {
+              stop = entree - dir * SL_DEFAUT * tick;
+            } else {
+              const h1Jour = bougiesH1(b, heures, borne.de, i);
+              for (let k = h1Jour.length - 2; k >= 1; k--) {
+                const c = h1Jour[k];
+                if (dir === 1) {
+                  if (c.l < h1Jour[k - 1].l && c.l < h1Jour[k + 1].l && c.l < entree) {
+                    stop = c.l - tick;
+                    break;
+                  }
+                } else if (c.h > h1Jour[k - 1].h && c.h > h1Jour[k + 1].h && c.h > entree) {
+                  stop = c.h + tick;
                   break;
                 }
-              } else if (c.h > h1Jour[k - 1].h && c.h > h1Jour[k + 1].h && c.h > entree) {
-                stop = c.h + tick;
-                break;
               }
+              // Pas encore de plus bas dans la séance : le stop par défaut.
+              if (!Number.isFinite(stop)) stop = entree - dir * SL_DEFAUT * tick;
             }
-            // Pas encore de plus bas dans la séance : le stop par défaut.
-            if (!Number.isFinite(stop)) stop = entree - dir * SL_DEFAUT * tick;
             const rTicks = Math.abs(entree - stop) / tick;
             if (rTicks < 2) continue;
 
@@ -421,7 +447,10 @@ type Reglage = { nbRebonds: number; fois: number; rr: number };
             let gagne = false;
             let resolu = false;
             let sortie = entree;
-            for (let j = i; j <= borne.a; j++) {
+            // La limite de temps : la minute au-delà de laquelle on solde au
+            // prix du moment, qu'on soit gagnant ou perdant.
+            const limite = r.sortieMin ? Math.min(borne.a, i + r.sortieMin) : borne.a;
+            for (let j = i; j <= limite; j++) {
               const toucheSL = dir === 1 ? b.l[j] <= stop : b.h[j] >= stop;
               const toucheTP = dir === 1 ? b.h[j] >= cible : b.l[j] <= cible;
               if (toucheSL) {
@@ -436,10 +465,10 @@ type Reglage = { nbRebonds: number; fois: number; rr: number };
                 break;
               }
             }
-            if (!resolu) sortie = b.c[borne.a];
+            if (!resolu) sortie = b.c[limite];
             const ticks = ((sortie - entree) * dir) / tick;
             const dollars = ticks * vt * lots - FRAIS * lots;
-            trades.push({ ticks, dollars, gagne, t: b.t[i], rTicks, risque: rTicks * vt * lots, lots, resolu });
+            trades.push({ ticks, dollars, gagne, t: b.t[i], rTicks, risque: rTicks * vt * lots, lots, resolu, heure: heures[i] });
             pris = true;
 
             if (detail && montres < detail) {
@@ -526,6 +555,28 @@ type Reglage = { nbRebonds: number; fois: number; rr: number };
       }
     }
 
+    /*
+      À quelle heure les trades tombent, et ce qu'ils rapportent heure par
+      heure. C'est la question que le trader a posée en premier — « tu trades
+      dans quelle séance ? » — et elle vient avant tout réglage : un edge qui
+      n'existe qu'à une heure où il ne regarde pas l'écran n'en est pas un.
+    */
+    const ref = jouer({ nbRebonds: 2, fois: 4, rr: 1 });
+    const parH = new Map<number, { n: number; d: number }>();
+    for (const t of ref) {
+      const e = parH.get(t.heure) ?? { n: 0, d: 0 };
+      e.n++;
+      e.d += t.dollars;
+      parH.set(t.heure, e);
+    }
+    console.log(`\n  Par heure de Chicago (2 rebonds, 4×, 1R · ${ref.length} trades) :`);
+    for (const [h, e] of [...parH.entries()].sort((x, y) => x[0] - y[0])) {
+      console.log(
+        `    ${String(h).padStart(2)}h │ ${String(e.n).padStart(3)} trades │ ${e.d.toFixed(0).padStart(7)} $ │ ` +
+          `${(e.d / e.n).toFixed(0).padStart(5)} $/trade`
+      );
+    }
+
     // D'où vient l'argent, pour chaque réglage à 1R : de la cible, ou des
     // sorties à la clôture ?
     console.log("\n  Décomposition sur la 2ᵈᵉ moitié (cible 1R seulement) :");
@@ -539,6 +590,40 @@ type Reglage = { nbRebonds: number; fois: number; rr: number };
           `sur ${h.nonResolus} sorties à la clôture`
       );
     }
+
+    /*
+      Le second balayage, sur les trois fuites que les chiffres désignent :
+      la sortie à la clôture, le nombre de clôtures de maintien, et l'endroit
+      du stop. Tout le reste est FIXÉ au seul réglage qui survivait hors
+      échantillon — 2 rebonds, 4× la moyenne, cible 1R — parce que multiplier
+      les dimensions multiplie les faux positifs.
+    */
+    console.log("\n  ── Les trois fuites · 2 rebonds, 4×, 1R ──");
+    console.log("  sortie  tenue  stop        │ 1ʳᵉ moitié            │ 2ᵈᵉ moitié (juge)");
+    console.log("  ───────────────────────────┼───────────────────────┼───────────────────────");
+    const fuites: { nom: string; h1: ReturnType<typeof bilan>; h2: ReturnType<typeof bilan> }[] = [];
+    for (const sortieMin of [0, 30, 60, 120]) {
+      for (const tenue of [1, 2, 3]) {
+        for (const stop of ["plusbas", "gros", "fixe"] as const) {
+          const tous = jouer({ nbRebonds: 2, fois: 4, rr: 1, sortieMin, tenue, stop });
+          const h1 = bilan(tous.filter((x) => x.t < milieu));
+          const h2 = bilan(tous.filter((x) => x.t >= milieu));
+          const nom = `${sortieMin || "séance"} ${tenue} ${stop}`;
+          fuites.push({ nom, h1, h2 });
+          console.log(
+            `  ${String(sortieMin || "séance").padStart(6)}  ${String(tenue).padStart(5)}  ${stop.padEnd(10)} │ ` +
+              `${String(h1.n).padStart(4)} tr ${h1.taux.toFixed(0).padStart(3)} % ${h1.mensuel.toFixed(0).padStart(6)} $/m │ ` +
+              `${String(h2.n).padStart(4)} tr ${h2.taux.toFixed(0).padStart(3)} % ${h2.mensuel.toFixed(0).padStart(6)} $/m`
+          );
+        }
+      }
+    }
+    const survivants = fuites.filter((x) => x.h2.mensuel >= 200);
+    console.log(
+      `\n  Critère annoncé d'avance : plus de 200 $/mois sur la 2ᵈᵉ moitié. ` +
+        `${survivants.length} sur ${fuites.length} y arrivent` +
+        (survivants.length ? ` : ${survivants.map((x) => `${x.nom} (${x.h2.mensuel.toFixed(0)})`).join(", ")}` : ".")
+    );
 
     const utiles = candidats.filter((c) => c.h1.n >= 10);
     const meilleur = utiles.length ? utiles.reduce((a, c) => (c.h1.mensuel > a.h1.mensuel ? c : a)) : null;
