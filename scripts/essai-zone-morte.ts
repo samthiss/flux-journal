@@ -29,6 +29,7 @@ import { readFileSync } from "node:fs";
 import { bars } from "@/lib/databento/load";
 import { CONTRACTS } from "@/lib/contracts";
 import { sessionDay } from "@/lib/databento/engine";
+import { priseApresTraversee } from "@/lib/databento/traversee";
 import { PAIRS } from "./pairs-table";
 
 type Barres = { t: Float64Array; o: Float64Array; h: Float64Array; l: Float64Array; c: Float64Array };
@@ -44,9 +45,12 @@ const DETAIL = Number(process.env.DETAIL) || 0;
     result: { tickValue: number; settings?: { lots?: number }; top: { trades: number[][] }[] };
   }[];
 
-  console.log("marché │ trades │ dont la ligne avait été traversée avant │ ce qu'ils rapportent");
-  console.log("───────┼────────┼────────────────────────────────────────┼─────────────────────");
+  console.log("marché │ trades │ ceux pris après une traversée              │ ce qu'ils rapportent");
+  console.log("───────┼────────┼───────────────────────────────────────────┼─────────────────────");
 
+  let totApresG = 0;
+  let totReste = 0;
+  let totResteG = 0;
   let totN = 0;
   let totApres = 0;
   let totDollars = 0;
@@ -76,6 +80,11 @@ const DETAIL = Number(process.env.DETAIL) || 0;
     let apres = 0;
     let dollars = 0;
     let apresDollars = 0;
+    // Les gagnants, de part et d'autre : un trade qui ne rapporte rien n'est
+    // ni gagnant ni perdant, il ne compte pas dans le taux.
+    let apresGagnants = 0;
+    let resteGagnants = 0;
+    let reste = 0;
 
     for (const tr of t.trades) {
       const fill = tr[0] * 60000;
@@ -87,44 +96,16 @@ const DETAIL = Number(process.env.DETAIL) || 0;
 
       const borne = bornes.get(sessionDay(fill));
       if (!borne) continue;
-      /*
-        Avant le remplissage, dans la même séance : la ligne a-t-elle été
-        traversée d'au moins `sl` ticks d'un côté ou de l'autre ?
-
-        « Traversée » et non « touchée » : il faut que le prix soit allé
-        au-delà de la distance du stop, ce qui est la condition que le trader
-        énonce — « sur le SL ou proche du SL ». Une touche qui rebondit ne tue
-        rien.
-      */
-      /*
-        Et du BON côté. Le sens du trade dit d'où le prix arrive : une vente
-        est armée par le prix venu d'en dessous, donc la traversée qui l'a
-        précédée est descendante, et « le SL » dont parle le trader est celui
-        du long qu'on n'a pas pris — sous la ligne. Pour un achat, l'inverse.
-
-        La première version testait les deux côtés, ce qui comptait aussi les
-        lignes dépassées par le haut avant un achat : ce n'est pas la règle
-        qu'il énonce, et ça gonflait l'échantillon.
-      */
       const dir = tr[7];
-      let traversee = false;
-      for (let i = borne.de; i < borne.a && b.t[i] < fill; i++) {
-        if (dir === -1 ? b.l[i] <= zone - sl * tick : b.h[i] >= zone + sl * tick) {
-          // Encore faut-il que la ligne ait été TOUCHÉE avant de la dépasser :
-          // un prix qui passe loin au-dessus sans jamais venir dessus n'a rien
-          // traversé.
-          for (let j = borne.de; j <= i; j++) {
-            if (b.l[j] <= zone && zone <= b.h[j]) {
-              traversee = true;
-              break;
-            }
-          }
-          if (traversee) break;
-        }
+      const traversee = priseApresTraversee(b, borne.de, borne.a, fill, zone, dir, sl, tick);
+      if (!traversee) {
+        reste++;
+        if (ticks > 0) resteGagnants++;
+        continue;
       }
-      if (!traversee) continue;
       apres++;
       apresDollars += gain;
+      if (ticks > 0) apresGagnants++;
       /*
         DETAIL=5 montre les cas en clair. C'est la seule façon de vérifier la
         mesure : si le trade listé n'est pas vraiment précédé d'une traversée,
@@ -150,18 +131,30 @@ const DETAIL = Number(process.env.DETAIL) || 0;
     totApres += apres;
     totDollars += dollars;
     totApresDollars += apresDollars;
+    totApresG += apresGagnants;
+    totReste += reste;
+    totResteG += resteGagnants;
     console.log(
-      `${p.symbol.padEnd(6)} │ ${String(n).padStart(6)} │ ` +
-        `${String(apres).padStart(4)} trades (${((100 * apres) / Math.max(n, 1)).toFixed(0).padStart(2)} %)` +
-        `${" ".repeat(20)}│ ${apresDollars.toFixed(0).padStart(8)} $ sur ${dollars.toFixed(0)} $`
+      `${p.symbol.padEnd(6)} │ ${String(n).padStart(6)} │ ${String(apres).padStart(4)} tr · ` +
+        `${((100 * apres) / Math.max(n, 1)).toFixed(0).padStart(2)} % du total · ` +
+        `${((100 * apresGagnants) / Math.max(apres, 1)).toFixed(0).padStart(3)} % gagnants │ ` +
+        `${apresDollars.toFixed(0).padStart(7)} $ · ${(apresDollars / Math.max(apres, 1)).toFixed(0).padStart(5)} $/tr`
     );
   }
 
+  const resteDollars = totDollars - totApresDollars;
   console.log(
-    `\nTOTAL · ${totApres} trades sur ${totN} (${((100 * totApres) / Math.max(totN, 1)).toFixed(0)} %) viennent d'une ligne\n` +
-      `déjà traversée plus tôt dans la séance, et ils pèsent ${totApresDollars.toFixed(0)} $ sur ${totDollars.toFixed(0)} $,\n` +
-      `soit ${(totApresDollars / 12).toFixed(0)} $/mois sur ${(totDollars / 12).toFixed(0)} $/mois.\n\n` +
-      `Interdire ces trades, c'est la règle qu'il demande. Si le chiffre est positif,\n` +
-      `sa prudence coûte de l'argent ; s'il est négatif, elle en rapporte.`
+    `\n${"".padEnd(72, "─")}\n` +
+      `APRÈS UNE TRAVERSÉE  ${String(totApres).padStart(4)} trades · ` +
+      `${((100 * totApresG) / Math.max(totApres, 1)).toFixed(0).padStart(3)} % gagnants · ` +
+      `${totApresDollars.toFixed(0).padStart(7)} $ · ${(totApresDollars / 12).toFixed(0).padStart(4)} $/mois · ` +
+      `${(totApresDollars / Math.max(totApres, 1)).toFixed(0).padStart(4)} $/trade\n` +
+      `TOUS LES AUTRES      ${String(totReste).padStart(4)} trades · ` +
+      `${((100 * totResteG) / Math.max(totReste, 1)).toFixed(0).padStart(3)} % gagnants · ` +
+      `${resteDollars.toFixed(0).padStart(7)} $ · ${(resteDollars / 12).toFixed(0).padStart(4)} $/mois · ` +
+      `${(resteDollars / Math.max(totReste, 1)).toFixed(0).padStart(4)} $/trade\n` +
+      `CARNET ENTIER        ${String(totN).padStart(4)} trades · ` +
+      `${totDollars.toFixed(0).padStart(7)} $ · ${(totDollars / 12).toFixed(0).padStart(4)} $/mois · ` +
+      `${(totDollars / Math.max(totN, 1)).toFixed(0).padStart(4)} $/trade`
   );
 })();
