@@ -29,7 +29,7 @@
 import { prisma } from "@/lib/prisma";
 import { pushAll } from "@/lib/push";
 import { ageMin, cotations, ligneLaPlusProche } from "@/lib/quotes";
-import { BLACKOUT_MS, COTATION_MAX_MIN, MARGE_TICKS, RESTE_MIN, afterMs, blocksFor, consommee, ecarteeParLOuverture, orderPrices, orderWindows, type Blocking, type PairPlan } from "@/lib/tradingPlan";
+import { BLACKOUT_MS, COTATION_MAX_MIN, MARGE_TICKS, RAISON_NEWS, RAISON_ZONE, RESTE_MIN, afterMs, blocksFor, consommee, ecarteeParLOuverture, ligneFinie, orderPrices, orderWindows, type Blocking, type PairPlan } from "@/lib/tradingPlan";
 import { fmtPrice } from "@/lib/databento/format";
 import { noterEvenement } from "@/lib/planEvents";
 import { LOTS_BASE, lotsPour } from "@/lib/planSize";
@@ -99,8 +99,7 @@ export async function posesAutomatiques(now: number, plans: PairPlan[], blocking
      * pause imposée par le plan, pas un renoncement : la ligne n'a rien rendu,
      * et elle reprend quand la fenêtre rouvre.
      */
-    const pause = (o: { status: string; cancelReason: string | null }) => o.status === "cancelled" && o.cancelReason === RAISON_NEWS;
-    if (siens.some((o) => Math.abs(o.level - proche.niveau) < p.tick / 2 && !pause(o))) continue;
+    if (ligneFinie(siens, c.symbol, proche.niveau, p.tick)) continue;
 
     /*
       Le sens vient de l'ARMEMENT quand la zone a été relevée : c'est lui qui
@@ -194,14 +193,14 @@ export async function posesAutomatiques(now: number, plans: PairPlan[], blocking
  * trader.
  */
 /**
- * Ce que porte `cancelReason` d'un ordre retiré pour une news.
+ * (La raison vit dans `tradingPlan`, lue aussi par PAIRES et LIVE.)
+ * Ce que portait `cancelReason` d'un ordre retiré pour une news.
  *
  * Comparé mot pour mot : c'est ce qui distingue un retrait temporaire d'un
  * retrait définitif, et donc ce qui autorise à reposer la ligne après la
  * publication. Une chaîne plutôt qu'une colonne de plus, puisque la raison
  * doit de toute façon être lisible dans Ordres du jour.
  */
-export const RAISON_NEWS = "News : ordre retiré, il sera reposé après.";
 
 /**
  * Retire les ordres **posés** que la fenêtre de news vient de fermer.
@@ -240,8 +239,6 @@ export async function retirerPourNews(now: number, plans: PairPlan[], blocking: 
   return retires;
 }
 
-/** Ce que porte `cancelReason` d'un ordre retiré parce que sa zone est morte. */
-export const RAISON_ZONE = "Zone traversée : l'ordre ne vaut plus.";
 
 /**
  * Retire les ordres dont la **zone a été consommée** depuis qu'ils ont été

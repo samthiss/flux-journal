@@ -152,6 +152,45 @@ export function consommee(arme: number | undefined): boolean {
   return arme !== undefined && arme === 0;
 }
 
+/**
+ * Ce que porte `cancelReason` d'un ordre retiré pour une news.
+ *
+ * Elle sert de PAUSE : la ligne n'a rien rendu, et la pose automatique la
+ * repose quand la fenêtre rouvre.
+ */
+export const RAISON_NEWS = "News : ordre retiré, il sera reposé après.";
+/**
+ * Ce que porte `cancelReason` d'un ordre retiré parce que le prix a traversé
+ * sa zone et dépassé le stop. Définitif pour la journée, contrairement à la
+ * pause des news.
+ */
+export const RAISON_ZONE = "Zone traversée : l'ordre ne vaut plus.";
+
+/**
+ * Cette LIGNE a-t-elle déjà été travaillée aujourd'hui ?
+ *
+ * Un trade par jour et par paire, et une ligne qui a eu un ordre ne se repose
+ * pas — **quel que soit le sens**. C'est ce qui empêche de vendre une zone
+ * qu'on vient d'acheter : après une traversée, l'armement passe bien du côté
+ * vente, mais la ligne est finie pour la journée.
+ *
+ * Seule exception, le retrait pour news : c'est une pause imposée par le plan,
+ * pas un renoncement.
+ *
+ * Ici et pas seulement dans `autoOrders` parce que PAIRES et LIVE doivent dire
+ * la même chose que la pose automatique. L'oubli de ce matin était exactement
+ * ça : une règle appliquée à un endroit et pas aux trois autres.
+ */
+export function ligneFinie(
+  ordres: { symbol: string; level: number; status: string; cancelReason: string | null }[],
+  symbol: string,
+  niveau: number,
+  tick: number
+): boolean {
+  const pause = (o: { status: string; cancelReason: string | null }) => o.status === "cancelled" && o.cancelReason === RAISON_NEWS;
+  return ordres.some((o) => o.symbol === symbol && Math.abs(o.level - niveau) < tick / 2 && !pause(o));
+}
+
 /** The order prices on a level: entry, stop and targets, for a buy and a sell. */
 export function orderPrices(p: PairPlan, level: number) {
   const side = (dir: 1 | -1) => {

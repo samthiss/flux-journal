@@ -31,6 +31,7 @@ import {
   REARME_TICKS,
   consommee,
   ecarteeParLOuverture,
+  ligneFinie,
 } from "@/lib/tradingPlan";
 import { TEINTES, NOMS, couleurDuNiveau, couleurSuivante, type Choisies, type Couleur } from "@/lib/lineColors";
 import { ETIQUETTES_BOT, MODES_BOT, botActif, poseSeul, type ModeBot } from "@/lib/botMode";
@@ -896,6 +897,18 @@ export default function TradingPlan({
     const aTrade = orders.some((o) => o.day === day && o.symbol === p.symbol && (o.status === "filled" || o.status === "closed"));
     if (aTrade) return { ecartee: false, enAttente: false, proche: false, couleur: DIM, note: "la paire a déjà tradé aujourd'hui" as string | null };
 
+    /*
+      Et CETTE ligne, a-t-elle déjà eu un ordre aujourd'hui ? Une ligne
+      travaillée ne se repose pas, quel que soit le sens — c'est la règle qui
+      empêche de vendre une zone qu'on vient d'acheter. `autoOrders` l'applique
+      depuis toujours, PAIRES ne la lisait pas : la zone y serait redevenue
+      « à portée » dès son réarmement, en annonçant un ordre que la pose
+      automatique refuse. Le même oubli que le réarmement de ce matin, au même
+      endroit.
+    */
+    if (ligneFinie(orders.filter((o) => o.day === day), p.symbol, L, p.tick))
+      return { ecartee: false, enAttente: false, proche: false, couleur: DIM, note: "ligne déjà travaillée aujourd'hui" as string | null };
+
     const ecartee = ecarteeParLOuverture(ouvertures[p.symbol], L, p.tick);
     const usee = touchees[p.symbol]?.[String(L)];
     const enAttente = !ecartee && consommee(usee?.arme);
@@ -1090,7 +1103,14 @@ export default function TradingPlan({
      */
     const siens = orders.filter((o) => o.day === day && o.symbol === p.symbol);
     const fini = siens.some((o) => o.status === "filled" || o.status === "closed");
-    const deja = siens.some((o) => Math.abs(o.level - q.niveau) < p.tick / 2);
+    /*
+      La même règle que la pose automatique et que PAIRES, par la même
+      fonction. LIVE l'avait en propre et plus stricte : il bloquait aussi
+      après un retrait pour news, alors que celui-là est une pause et que la
+      ligne se repose quand la fenêtre rouvre. Trois lectures d'une règle, trois
+      réponses — c'est ce qu'on a passé la matinée à supprimer.
+    */
+    const deja = ligneFinie(siens, p.symbol, q.niveau, p.tick);
     // Et rien non plus sur une zone que les règles du jour ont écartée :
     // proposer de poser là contredirait le plan que la page applique.
     const hors =
