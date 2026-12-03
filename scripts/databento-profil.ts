@@ -14,7 +14,17 @@
  * `scripts/profil-30j.ts` : deux lecteurs qui dérivent, ce sont deux profils
  * qu'on ne peut plus comparer.
  *
- * Écrit <SYM>.profil.json dans le cache : par séance, [POC, VAH, VAL].
+ * Écrit deux fichiers dans le cache :
+ *
+ *   <SYM>.profil.json  par séance, [POC, VAH, VAL] en prix.
+ *   <SYM>.ticks.json   par séance, le volume à chaque index de tick.
+ *
+ * Le second est ce qui permet de recomposer un profil sur n'importe quelle
+ * fenêtre de séances sans relire les archives — notamment un composite
+ * GLISSANT, recalculé séance après séance, qui est la seule forme honnête :
+ * prendre le composite d'aujourd'hui pour trader l'année serait connaître
+ * l'avenir.
+ *
  * Le découpage des séances est celui du moteur, 17h Chicago à 17h.
  */
 import { writeFileSync, mkdirSync } from "node:fs";
@@ -35,6 +45,7 @@ for (const symbol of demandes.length ? demandes : Object.keys(ARCHIVES)) {
   const tete = contratDeTete(c);
 
   const out: Record<string, [number, number, number]> = {};
+  const ticks: Record<string, Record<string, number>> = {};
   for (const [k, m] of c.profils) {
     const [contrat, jour] = k.split("|");
     const d = Number(jour);
@@ -50,10 +61,11 @@ for (const symbol of demandes.length ? demandes : Object.keys(ARCHIVES)) {
       if (volCe < volAncien) continue;
     }
     out[jour] = [va[0] * tick, va[1] * tick, va[2] * tick];
+    ticks[jour] = Object.fromEntries([...m].map(([k, v]) => [String(k), v]));
   }
 
-  const file = path.join(CACHE, `${symbol}.profil.json`);
-  writeFileSync(file, JSON.stringify(out));
+  writeFileSync(path.join(CACHE, `${symbol}.profil.json`), JSON.stringify(out));
+  writeFileSync(path.join(CACHE, `${symbol}.ticks.json`), JSON.stringify(ticks));
   const jours = Object.keys(out);
   const ex = jours.length ? out[jours[jours.length - 1]] : null;
   console.log(
