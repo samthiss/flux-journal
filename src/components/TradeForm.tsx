@@ -307,7 +307,7 @@ export default function TradeForm({
   // suivi, le prix du TP ni celui de la sortie trailing, mais ce qu'un trade
   // porte déjà est reposté tel quel plutôt qu'effacé par une modification.
   const [emotion] = useState(initial.emotion);
-  const [setup] = useState(initial.setup || SETUP_DEFAUT);
+  const [setup, setSetup] = useState(initial.setup || SETUP_DEFAUT);
   // Empty rather than the first school, and empty stays empty: the 88 trades
   // already in the journal were taken before the question was asked, and a
   // field that answers it for them would file them all under one on the next
@@ -489,8 +489,33 @@ export default function TradeForm({
                 ))}
               </select>
             </div>
-            {/* The setup field was taken off the form (2026-11-19): the strategy says it. A trade keeps the one it had. */}
-            <input type="hidden" name="setup" value={setup} />
+            {/*
+              Le setup, remis le 04.12.2026 à sa demande.
+
+              Il avait été caché le 19.11 au motif que la stratégie le disait ;
+              elle ne le dit pas — « Level Bounce » est le corps de règles, et
+              les deux setups se tradent dessous. Caché, le champ gardait sa
+              valeur par défaut, donc **tous les trades partaient en « Backtest
+              reverse »**, Trend run compris, sans que rien ne le montre.
+
+              À ne pas confondre avec `strategy` juste en dessous : c'est elle
+              qui décide si le formulaire propose le sélecteur de zone et
+              remplit les prix, donc y mettre les setups coûterait le
+              sélecteur.
+            */}
+            <div>
+              {fieldLabel("Setup")}
+              <select name="setup" value={setup} onChange={(e) => setSetup(e.target.value)} style={inputStyle}>
+                {/* Un trade classé sous autre chose garde son classement
+                    plutôt que d'être refilé par le simple fait d'être édité. */}
+                {(SETUP_OPTIONS as readonly string[]).includes(setup) ? null : <option value={setup}>{setup}</option>}
+                {SETUP_OPTIONS.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </div>
             <div>
               {fieldLabel("Strategy")}
               <select name="strategy" value={strategy} onChange={(e) => setStrategy(e.target.value)} style={inputStyle}>
