@@ -12,9 +12,21 @@
 #
 # La fenêtre reste ouverte à la fin, y compris sur une erreur : sinon le
 # message qui dit quoi faire disparaît avec elle.
+#
+# `caffeinate -di` tient la machine éveillée tant que le pont tourne. Le `-i`
+# empêche la veille système, et le `-d` empêche l'ÉCRAN de s'éteindre — c'est
+# celui qui compte vraiment : bot.py clique sur ce qu'il voit, un écran noir et
+# il ne trouve plus ni la chart ni les traits de couleur.
 
 BOT="$HOME/volfix-bot/bot.py"
 cd "$(dirname "$0")/.." || exit 1
+
+# Tant que le pont vit, la machine reste réveillée. `-w $$` suit CE shell, donc
+# l'assertion tombe d'elle-même à la fermeture de la fenêtre, même si le script
+# est tué : rien à nettoyer, et pas de Mac qui ne dort plus jamais.
+if command -v caffeinate >/dev/null; then
+  caffeinate -di -w $$ &
+fi
 
 # Le Python de python.org : c'est le seul qui a pyautogui, et celui dont les
 # certificats ont été installés. `command -v` y mène déjà, mais on ne veut pas

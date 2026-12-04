@@ -19,6 +19,8 @@ import { analyse, DEFAULT_RULES, sessionDay, type Grid, type Settings } from "@/
 import { getHighImpactBetween } from "@/lib/economicCalendar";
 import { CONTRACTS, newsCurrencies } from "@/lib/contracts";
 import { feeRoundTrip, type AccountRules } from "@/lib/databento/account";
+// Le plafond de contrats du compte, celui que l'app applique déjà à la pose.
+import { MAX_CONTRATS } from "@/lib/planSize";
 
 
 /**
@@ -357,18 +359,66 @@ function carnet(file: string) {
     symbol: string;
     result: { tickValue: number; settings?: { lots?: number }; top: { trades: number[][] }[] };
   }[];
-  const parJour = new Map<number, number>();
-  let trades = 0;
+  /*
+    Les trades des sept paires, remis dans l'ordre du temps.
+
+    Ce calcul comptait 2 lots sur chaque paire sans jamais regarder combien de
+    contrats étaient ouverts EN MÊME TEMPS : sept paires à 2 lots font jusqu'à
+    quatorze contrats, là où le compte en autorise MAX_CONTRATS. Les jours où
+    plusieurs paires tradaient ensemble, le carnet publié comptait donc des
+    contrats que le trader n'aurait pas pu prendre.
+
+    La règle existait déjà dans l'app (`src/lib/planSize.ts`) ; elle n'était
+    pas appliquée ici.
+  */
+  type Ligne = { de: number; a: number; ticks: number; vt: number; frais: number; lots: number };
+  const lignes: Ligne[] = [];
   for (const p of pairs) {
     const t = p.result.top[0];
     if (!t?.trades?.length) continue;
     const lots = p.result.settings?.lots ?? 2;
-    const frais = feeRoundTrip(ACCOUNT.fees, p.symbol) * lots;
     for (const tr of t.trades) {
-      const jour = sessionDay(tr[0] * 60000);
-      parJour.set(jour, (parJour.get(jour) ?? 0) + (tr[1] * p.result.tickValue * lots - frais));
-      trades++;
+      lignes.push({
+        de: tr[0] * 60000,
+        // La sortie, pour savoir jusqu'à quand les contrats sont pris. Un
+        // trade sans sortie lisible occupe au moins sa minute d'entrée.
+        a: Math.max(tr[2] ?? tr[0], tr[0]) * 60000,
+        ticks: tr[1],
+        vt: p.result.tickValue,
+        frais: feeRoundTrip(ACCOUNT.fees, p.symbol),
+        lots,
+      });
     }
+  }
+  lignes.sort((a, b) => a.de - b.de);
+
+  const parJour = new Map<number, number>();
+  let trades = 0;
+  let refuses = 0;
+  let reduits = 0;
+  /** Les positions encore ouvertes à l'instant courant : leur fin et leurs lots. */
+  const ouvertes: { a: number; lots: number }[] = [];
+  for (const l of lignes) {
+    // On libère ce qui est sorti avant ce remplissage.
+    for (let i = ouvertes.length - 1; i >= 0; i--) if (ouvertes[i].a <= l.de) ouvertes.splice(i, 1);
+    const pris = ouvertes.reduce((a, x) => a + x.lots, 0);
+    const libres = MAX_CONTRATS - pris;
+    if (libres <= 0) {
+      refuses++;
+      continue;
+    }
+    const lots = Math.min(l.lots, libres);
+    if (lots < l.lots) reduits++;
+    ouvertes.push({ a: l.a, lots });
+    const jour = sessionDay(l.de);
+    parJour.set(jour, (parJour.get(jour) ?? 0) + (l.ticks * l.vt * lots - l.frais * lots));
+    trades++;
+  }
+  if (refuses || reduits) {
+    console.log(
+      `\nPlafond de ${MAX_CONTRATS} contrats : ${refuses} trade(s) refusé(s), ${reduits} réduit(s) — ` +
+        `le carnet comptait jusqu'à ${pairs.length * 2} contrats simultanés.`
+    );
   }
   if (!parJour.size) return;
   // The drawdown as the firm reads it: on the balance at each session's close,
