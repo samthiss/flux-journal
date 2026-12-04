@@ -1,0 +1,164 @@
+"use client";
+
+import { useEffect, useState, type CSSProperties } from "react";
+import { accentColor } from "@/lib/theme";
+import { DEFAULT_MARKETS, loadMarket, saveMarket } from "@/lib/markets";
+import ChecklistClient from "@/components/ChecklistClient";
+
+/**
+ * La checklist : la routine avant-marché, le Trading Plan, le mindset et le
+ * bilan.
+ *
+ * Elle avait disparu de deux façons, et aucune n'était une suppression. Le
+ * 16.11.2026 les onglets ont été retirés d'ici, la page `/checklist` gardant
+ * les news ; le 30.11 cette page est devenue une redirection vers le Trading
+ * Plan. **Rien n'a jamais été supprimé** : `ChecklistClient` est toujours là
+ * avec ses 1 500 lignes, et les `ChecklistItem` du trader sont intacts en base.
+ * Remise le 04.12.2026 à sa demande, pour la stratégie « Backtest reverse »
+ * dont la section existait déjà dans l'onglet Trading Plan.
+ *
+ * Ce qui n'est PAS remis, et c'est volontaire : l'onglet « Calendrier
+ * économique » et l'onglet « Lignes de volumes ». Les news vivent maintenant
+ * dans le Trading Plan, à côté des heures qu'elles bloquent, et les redonner
+ * ici en ferait deux endroits à lire pour une même question. Ils sont dans
+ * l'historique si l'un des deux manque.
+ *
+ * Ce qui est remis est exactement ce qui y était : les quatre listes, leurs
+ * groupes, leurs catégories et leurs setups viennent de la base, pas d'ici.
+ * Une section se crée et se supprime comme une ligne.
+ */
+
+type ChecklistItem = { id: string; group: string; label: string; tab?: string | null };
+
+/** Où l'onglet lu la dernière fois est gardé. */
+const TAB_KEY = "checklist-tab";
+
+const TABS = [
+  { key: "premarket", label: "Pre-Market Analyse" },
+  { key: "pretrade", label: "Trading Plan" },
+  { key: "mindset", label: "Mindset & Discipline" },
+  { key: "postmarket", label: "Post-Market Analyse" },
+] as const;
+
+const POSTMARKET_GROUP = "Bilan";
+const PRETRADE = "pretrade";
+const MINDSET = "mindset";
+
+/**
+ * Les cartes s'étiraient à la largeur de la fenêtre, ce qui laissait sur un
+ * grand écran une ligne de checklist finissant au tiers et beaucoup de carte
+ * vide à sa droite. Bornées à la largeur que la page des notes lit déjà.
+ */
+const CONTENT_WIDTH = 900;
+
+type TabKey = (typeof TABS)[number]["key"];
+
+const tabStyle = (active: boolean): CSSProperties => ({
+  padding: "10px 18px",
+  borderRadius: 8,
+  fontSize: 14,
+  fontWeight: 600,
+  cursor: "pointer",
+  background: active ? accentColor : "transparent",
+  color: active ? "oklch(0.04 0 0)" : "oklch(0.7 0 0)",
+  border: `1px solid ${active ? accentColor : "oklch(0.4 0 0)"}`,
+});
+
+export default function ChecklistTabs({ items }: { items: ChecklistItem[] }) {
+  /*
+    L'onglet est retenu entre deux visites. Recharger la page est la façon dont
+    ce journal se lit — un trade est pris, la page revient — et revenir
+    toujours sur le premier onglet mettait le lecteur à trois clics de là où il
+    était. Gardé dans le navigateur plutôt que dans l'URL, puisque la checklist
+    n'a qu'une adresse.
+  */
+  const [tab, setTab] = useState<TabKey>("pretrade");
+  const choisirTab = (suivant: TabKey) => {
+    setTab(suivant);
+    try {
+      window.localStorage.setItem(TAB_KEY, suivant);
+    } catch {}
+  };
+  const [market, setMarket] = useState(DEFAULT_MARKETS[0]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- relu du navigateur après le montage, pour ne pas casser le rendu serveur
+    setMarket(loadMarket());
+    try {
+      const t = window.localStorage.getItem(TAB_KEY);
+      if (t && TABS.some((x) => x.key === t)) setTab(t as TabKey);
+    } catch {}
+  }, []);
+
+  // Choisi ici, relu ailleurs — donc écrit dans le navigateur.
+  const choisirMarche = (m: string) => {
+    setMarket(m);
+    saveMarket(m);
+  };
+
+  return (
+    <div style={{ maxWidth: CONTENT_WIDTH, margin: "0 auto" }}>
+      <div className="checklist-tabs" style={{ display: "flex", gap: 10, marginBottom: 24, flexWrap: "wrap" }}>
+        {TABS.map((t) => (
+          <button key={t.key} type="button" onClick={() => choisirTab(t.key)} style={tabStyle(tab === t.key)}>
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "premarket" && (
+        <ChecklistClient items={items.filter((i) => i.group !== POSTMARKET_GROUP && !i.tab)} market={market} />
+      )}
+      {tab === "pretrade" && (
+        <ChecklistClient
+          items={items.filter((i) => i.tab === PRETRADE)}
+          market={market}
+          title="Trading Plan"
+          subtitle="À cocher avant d'entrer, selon la stratégie"
+          tab={PRETRADE}
+          builder
+          positions
+        />
+      )}
+      {tab === "mindset" && (
+        <ChecklistClient
+          items={items.filter((i) => i.tab === MINDSET)}
+          market={market}
+          title="Mindset & Discipline"
+          subtitle="Pendant le trade"
+          tab={MINDSET}
+          builder
+          positions
+        />
+      )}
+      {tab === "postmarket" && (
+        <ChecklistClient
+          items={items.filter((i) => i.group === POSTMARKET_GROUP)}
+          market={market}
+          title="Post-Market Analyse"
+          subtitle="Les positions à écrire dans le journal"
+          closes
+        />
+      )}
+
+      {/* Le marché choisi, pour les listes qui s'en servent. */}
+      <div style={{ marginTop: 28, display: "flex", gap: 8, alignItems: "center", fontSize: 12, color: "oklch(0.6 0 0)" }}>
+        <span>Marché :</span>
+        {DEFAULT_MARKETS.map((m) => (
+          <button
+            key={m}
+            type="button"
+            onClick={() => choisirMarche(m)}
+            style={{
+              ...tabStyle(market === m),
+              padding: "4px 10px",
+              fontSize: 12,
+            }}
+          >
+            {m}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}

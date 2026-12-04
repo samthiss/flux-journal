@@ -21,16 +21,23 @@ export type SidebarStatus = {
 };
 
 const ITEMS = [
-  { href: "/trading-plan", label: "TRADING PLAN", icon: "◉", key: "F1", group: "AUJOURD'HUI", owner: true, match: (p: string) => p.startsWith("/trading-plan") || p.startsWith("/checklist") },
-  { href: "/", label: "DASHBOARD", icon: "▦", key: "F2", group: "ANALYSE", owner: false, match: (p: string) => p === "/" },
-  { href: "/trades", label: "TRADES", icon: "≡", key: "F3", group: "ANALYSE", owner: false, match: (p: string) => p.startsWith("/trades") || p.startsWith("/trade/") },
-  { href: "/backtesting-databento", label: "BACKTESTING", icon: "↗", key: "F4", group: "ANALYSE", owner: true, match: (p: string) => p.startsWith("/backtesting") },
+  { href: "/trading-plan", label: "TRADING PLAN", icon: "◉", key: "F1", group: "AUJOURD'HUI", owner: true, match: (p: string) => p.startsWith("/trading-plan") },
+  /*
+    La checklist : routine avant-marché, Trading Plan par stratégie, mindset,
+    bilan. Elle n'avait jamais été supprimée — ses lignes sont en base et son
+    composant fait toujours 1 500 lignes — seule la page qui les montait
+    manquait, remise le 04.12.2026.
+  */
+  { href: "/checklist", label: "CHECKLIST", icon: "☑", key: "F2", group: "AUJOURD'HUI", owner: true, match: (p: string) => p.startsWith("/checklist") },
+  { href: "/", label: "DASHBOARD", icon: "▦", key: "F3", group: "ANALYSE", owner: false, match: (p: string) => p === "/" },
+  { href: "/trades", label: "TRADES", icon: "≡", key: "F4", group: "ANALYSE", owner: false, match: (p: string) => p.startsWith("/trades") || p.startsWith("/trade/") },
+  { href: "/backtesting-databento", label: "BACKTESTING", icon: "↗", key: "F5", group: "ANALYSE", owner: true, match: (p: string) => p.startsWith("/backtesting") },
   /*
     Les notes étaient sorties du menu le 16.11.2026, quand il avait été réduit
     aux pages du quotidien ; la page a continué de répondre à son adresse, mais
     sans lien pour y aller. Remise le 04.12.2026 à sa demande.
   */
-  { href: "/notes", label: "NOTES", icon: "✎", key: "F5", group: "ANALYSE", owner: true, match: (p: string) => p.startsWith("/notes") },
+  { href: "/notes", label: "NOTES", icon: "✎", key: "F6", group: "ANALYSE", owner: true, match: (p: string) => p.startsWith("/notes") },
 ];
 
 const clock = (t: number, timeZone: string) => new Date(t).toLocaleTimeString("fr-FR", { timeZone, hour: "2-digit", minute: "2-digit" });
@@ -85,7 +92,7 @@ export default function TerminalSidebar({ owner, status }: { owner: boolean; sta
 
   const items = ITEMS.filter((i) => owner || !i.owner);
 
-  // F1–F5, as on the terminal: not while typing in a field.
+  // F1–F6, as on the terminal: not while typing in a field.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
