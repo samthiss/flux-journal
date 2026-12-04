@@ -122,17 +122,22 @@ export async function posesAutomatiques(now: number, plans: PairPlan[], blocking
 
     /*
       La taille, décidée maintenant parce que le bracket part avec elle : la
-      taille maximale que les 500 $ par trade autorisent si rien n'est ouvert
-      ni en attente ailleurs, sinon 2 lots. Voir src/lib/planSize.ts.
+      taille FIXE par paire — 6N 4, 6C 4, ZS 3, le reste 2 — bornée par les
+      contrats encore libres. Voir src/lib/planSize.ts.
+
+      Les contrats pris comptent les positions ouvertes ET ce que les ordres en
+      attente ont réservé : un ordre en attente peut se remplir à tout instant,
+      et sans cette réservation 6N à 4 lots et 6C à 4 lots passeraient tous les
+      deux, soit 8 contrats chez la firme.
 
       Les positions en cours sont les ordres remplis et pas encore clos de la
       séance ; elles ne peuvent pas venir d'une séance précédente, le plan
       soldant tout au bout de 4 h et jamais après 16h.
     */
-    const ouvertes = duJour.filter((o) => o.status === "filled" && !o.closedAt);
-    const contratsOuverts = ouvertes.reduce((a, o) => a + o.lots, 0);
-    const ordresAilleurs = duJour.some((o) => o.symbol !== c.symbol && (o.status === "pending" || o.status === "proposed"));
-    const lots = lotsPour(p, contratsOuverts, ordresAilleurs);
+    const contratsPris = duJour
+      .filter((o) => (o.status === "filled" && !o.closedAt) || o.status === "pending" || o.status === "proposed")
+      .reduce((a, o) => a + o.lots, 0);
+    const lots = lotsPour(p, contratsPris);
     // Plus la place d'une position : la firme refuserait l'ordre de toute façon.
     if (lots <= 0) continue;
 

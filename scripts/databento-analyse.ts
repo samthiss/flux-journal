@@ -20,7 +20,7 @@ import { getHighImpactBetween } from "@/lib/economicCalendar";
 import { CONTRACTS, newsCurrencies } from "@/lib/contracts";
 import { feeRoundTrip, type AccountRules } from "@/lib/databento/account";
 // Le plafond de contrats du compte, celui que l'app applique déjà à la pose.
-import { MAX_CONTRATS } from "@/lib/planSize";
+import { LOTS_PAR_PAIRE, MAX_CONTRATS } from "@/lib/planSize";
 
 
 /**
@@ -241,7 +241,16 @@ const ALTERNATIVES = 3;
     const events = await getHighImpactBetween(new Date(d.from - 864e5), new Date(d.to + 864e5), currencies);
     if (!events) throw new Error(`${symbol} : le calendrier des news n'a pas pu être lu.`);
     const settings: Settings = {
-      lots: 2,
+      /*
+        La taille du plan sur cette paire : 6N 4, 6C 4, ZS 3, le reste 2
+        (`src/lib/planSize.ts`). Elle était à 2 partout, ce qui ne décrivait
+        plus ce qui est tradé depuis le 04.12.2026.
+
+        Les lots du moteur ne connaissent pas le plafond de 5 contrats, qui est
+        une limite de CARNET : c'est `carnet()`, en bas, qui l'applique en
+        remettant les sept paires dans l'ordre du temps.
+      */
+      lots: LOTS_PAR_PAIRE[symbol] ?? 2,
       rearm: 30,
       // MAX_HOURS=24 holds to the 16h Chicago flat instead of the plan's four
       // hours — what an order left to its bracket does when nobody is there

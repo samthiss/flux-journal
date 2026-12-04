@@ -36,7 +36,7 @@ import {
 import { TEINTES, NOMS, couleurDuNiveau, couleurSuivante, type Choisies, type Couleur } from "@/lib/lineColors";
 import { ETIQUETTES_BOT, MODES_BOT, botActif, poseSeul, type ModeBot } from "@/lib/botMode";
 import { LOTS_BASE, MAX_CONTRATS } from "@/lib/planSize";
-import { setLevelColor, confirmPlanOrder, refusePlanOrder, addPlanOrder, closePlanOrder, fillPlanOrder, markPlanOrderPulled, removePlanOrder, resendPlanOrder, setPushPrefs, unfillPlanOrder } from "@/lib/actions/planOrders";
+import { setLevelColor, confirmPlanOrder, refusePlanOrder, addPlanOrder, closePlanOrder, fillPlanOrder, markPlanOrderPlaced, markPlanOrderPulled, removePlanOrder, resendPlanOrder, setPushPrefs, unfillPlanOrder } from "@/lib/actions/planOrders";
 import { addPushDevice, pushPublicKey, removePushDevice, sendTestPush } from "@/lib/actions/reminders";
 
 const ORANGE = accentColor;
@@ -1125,7 +1125,7 @@ export default function TradingPlan({
    * n'existe pas côté exécution : le silence ne doit pas ressembler à un
    * succès. `null` quand il n'y a rien à dire (ordre déjà clos).
    */
-  const botView = (o: PlanOrderRow): { texte: string; couleur: string; renvoi: boolean; retrait?: boolean } | null => {
+  const botView = (o: PlanOrderRow): { texte: string; couleur: string; renvoi: boolean; retrait?: boolean; poseMain?: boolean } | null => {
     // Automatisation coupée : rien ne descend vers VolFix, et la ligne ne dit
     // rien du bot — ni qu'il s'en occupe, ni qu'il faut faire son travail à sa
     // place, ce que les boutons disent déjà. Ce qu'il a fait avant la coupure
@@ -1134,7 +1134,22 @@ export default function TradingPlan({
     // Reprendre n'a de sens que si le bot peut encore voir l'ordre : il ne lit
     // que les ordres posés et, pour un retrait, les annulés. Sur un ordre
     // rempli ou clos, l'échec se lit mais ne se rejoue pas.
-    if (o.botError) return { texte: `BOT : ${o.botError}`, couleur: LOSS, renvoi: o.status === "pending" || o.status === "cancelled" };
+    /*
+      Une erreur du bot laisse deux issues, et il n'y en avait qu'une : le lui
+      renvoyer. L'autre est de l'avoir posé soi-même dans VolFix — « image
+      index out of range » veut souvent dire que la chart n'est pas où il
+      l'attend, et c'est plus vite fait à la main que recalibré.
+
+      Le bouton s'affiche même bot éteint : poser à la main ne demande pas que
+      le bot tourne, et c'est justement quand il ne tourne pas qu'on le fait.
+    */
+    if (o.botError)
+      return {
+        texte: `BOT : ${o.botError}`,
+        couleur: LOSS,
+        renvoi: o.status === "pending" || o.status === "cancelled",
+        poseMain: o.status === "pending",
+      };
     if (o.status === "cancelled" && o.botSentAt) return o.botCancelAt ? { texte: "BOT : retiré", couleur: DIM, renvoi: false } : { texte: "À RETIRER DANS VOLFIX", couleur: LOSS, renvoi: false, retrait: true };
     // Reprendre reste offert même quand le bot a dit oui : son accusé prouve
     // qu'il a lu le signal, pas qu'un ordre existe chez le courtier. Si VolFix
@@ -1503,6 +1518,11 @@ export default function TradingPlan({
                 {b.renvoi && botOn && (
                   <button type="button" disabled={pending} onClick={() => act(() => resendPlanOrder(o.id))} style={{ ...btn(ORANGE), fontSize: 11, padding: "3px 10px", marginLeft: 8 }}>
                     À REPRENDRE
+                  </button>
+                )}
+                {b.poseMain && (
+                  <button type="button" disabled={pending} onClick={() => act(() => markPlanOrderPlaced(o.id))} style={{ ...btn(GAIN), fontSize: 11, padding: "3px 10px", marginLeft: 8 }}>
+                    POSÉ À LA MAIN
                   </button>
                 )}
                 {b.retrait && (

@@ -7,32 +7,39 @@
  * partent alors que rien d'autre n'est ouvert** : les cinq contrats sont là et
  * trois ne servent pas.
  *
- * La règle retenue le 02.12.2026, et c'est la version prudente :
+ * LA RÈGLE, revue le 04.12.2026 : une TAILLE FIXE PAR PAIRE.
  *
- *   Au moment où l'ordre est **posé** — pas rempli — si aucune position n'est
- *   ouverte ET aucun autre ordre n'attend ailleurs, l'ordre prend la taille
- *   maximale que la règle des 500 $ par trade autorise. Sinon 2 lots.
+ *   6N 4 · 6C 4 · ZS 3 · tout le reste 2
  *
- * Pourquoi « à la pose » et pourquoi « rien en attente ailleurs » : la taille
- * part avec le bracket, donc elle se décide quand l'ordre est posé. Un ordre
- * posé gros alors qu'un autre attend pourrait se faire rejoindre — 4 + 2 = 6,
- * au-dessus du plafond. Exiger qu'aucun autre n'attende rend le dépassement
- * impossible sans rien demander au bot.
+ * Plus de condition à évaluer au moment de poser — on lit un nombre. Les
+ * contrats encore libres restent la seule limite, et ils comptent AUSSI ceux
+ * que les ordres en attente ont réservés (voir plus bas).
  *
- * Ce que ça rapporte, rejoué sur l'année : **+249 $/mois**, et **pas un
- * dollar** de drawdown, de pire journée ni de jour sous la limite
- * personnelle en plus — 824 $ de DD et −638 $ de pire journée avant comme
- * après. C'est de la place qui ne servait pas.
+ * POURQUOI CES TROIS PAIRES ET PAS LES AUTRES. Rejoué paire par paire sur
+ * l'année (`scripts/essai-taille-carnet.ts`), monter 6N, 6C et ZS à leur
+ * maximum rapporte **+763 $/mois — 3 882 → 4 645 — sans bouger d'un dollar ni
+ * le drawdown (824 $) ni la pire journée (−638 $)** : leurs mauvais jours ne
+ * tombent pas dans la mauvaise série du carnet, et aucun ne crée de journée
+ * pire. Les deux suivantes coûtent, elles : 6B ajoute 218 $/mois mais porte le
+ * drawdown à 962 et la pire journée à −797 ; 6E ajoute 429 et porte le
+ * drawdown à **1 441**, la moitié du risque du pas complet à elle seule. 6E
+ * attend des données à jour — celles-ci s'arrêtent au 12.11.2026.
  *
- * La version qui rapporte dix fois plus — plafonner la grosse taille à 3 lots
- * et la prendre dès qu'on est à plat, sans regarder les attentes : +1 169
- * $/mois — fait monter le drawdown à 1 394 et la pire journée à −957, avec
- * cinq journées sous la limite personnelle de 500 $ au lieu d'une.
- * **Écartée par le trader le 02.12.2026 : on reste sur la version prudente.**
- * Ne pas la reproposer sans qu'il en reparle. Son drawdown est de toute façon
- * surestimé, la simulation n'appliquant pas la règle des 500 $ par jour qui
- * aurait fermé ces journées-là ; la mesure honnête n'a pas été faite, puisque
- * la décision est prise. Mesures dans `scripts/essai-taille.ts`.
+ * CE QUI REMPLACE LA RÈGLE DU 02.12.2026. Celle-là donnait la taille maximale
+ * seulement si rien n'était ouvert NI en attente ailleurs : +249 $/mois, et
+ * une condition à vérifier avant chaque ordre. La règle par paire rapporte
+ * trois fois plus pour le même drawdown, et ne demande rien à personne.
+ *
+ * CE QUE LA MESURE NE DIT PAS, et c'est important : elle rejoue les trades
+ * REMPLIS, pas les ordres en attente. En vrai, deux ordres peuvent attendre en
+ * même temps — 6N à 4 lots et 6C à 4 lots font 8 contrats si les deux se
+ * remplissent, au-dessus du plafond. D'où la réservation ci-dessous, qui
+ * réduira parfois le second ordre. Les +763 $/mois sont donc un MAJORANT ; le
+ * vrai chiffre est un peu plus bas, et il n'a pas été mesuré.
+ *
+ * La version « 3 lots partout dès qu'on est à plat » avait été écartée le
+ * 02.12.2026 parce qu'elle portait le drawdown à 1 394 et la pire journée à
+ * −957. Elle le reste : la règle par paire obtient plus sans ce coût.
  */
 import type { PairPlan } from "@/lib/tradingPlan";
 
@@ -42,14 +49,25 @@ export const MAX_CONTRATS = 5;
 /** La perte maximale acceptée sur un trade, règle personnelle. */
 export const RISQUE_MAX_TRADE = 500;
 
-/** La taille de toujours, celle qui laisse la place à une seconde position. */
+/** La taille par défaut, celle de toutes les paires qui n'ont pas été montées. */
 export const LOTS_BASE = 2;
+
+/**
+ * La taille retenue pour chaque paire. Une absence vaut `LOTS_BASE`.
+ *
+ * Ces trois-là sont celles dont la montée ne coûte ni drawdown ni pire
+ * journée, mesuré paire par paire. Ce n'est pas une formule : c'est une
+ * décision par paire, et elle doit se relire comme telle.
+ */
+export const LOTS_PAR_PAIRE: Record<string, number> = { "6N": 4, "6C": 4, ZS: 3 };
 
 /**
  * Les lots que la règle des 500 $ autorise sur cette paire, au plus 5.
  *
  * 6N et 6C tombent exactement sur 500 $ à 4 lots : la limite est « jamais
- * plus de 500 », donc 500 passe.
+ * plus de 500 », donc 500 passe. Sert de garde-fou au tableau ci-dessus : une
+ * taille qui violerait les 500 $ est ramenée à ce que le risque permet, même
+ * si quelqu'un l'écrit dans `LOTS_PAR_PAIRE`.
  */
 export function lotsMaxDuPlan(p: PairPlan): number {
   const parLot = p.sl * p.tickValue;
@@ -57,18 +75,24 @@ export function lotsMaxDuPlan(p: PairPlan): number {
   return Math.max(1, Math.min(MAX_CONTRATS, Math.floor(RISQUE_MAX_TRADE / parLot)));
 }
 
+/** La taille voulue sur cette paire, jamais au-delà de ce que 500 $ permettent. */
+export const lotsDuPlan = (p: PairPlan) => Math.min(LOTS_PAR_PAIRE[p.symbol] ?? LOTS_BASE, lotsMaxDuPlan(p));
+
 /**
  * Les lots de l'ordre qu'on pose maintenant.
  *
- * `contratsOuverts` : ce que les positions en cours occupent déjà.
- * `ordresAilleurs` : des ordres d'autres paires attendent-ils d'être remplis ?
+ * `contratsPris` : ce que les positions ouvertes occupent, PLUS ce que les
+ * ordres en attente ont réservé. Les deux comptent, parce qu'un ordre en
+ * attente peut se remplir à tout instant : sans cette réservation, 6N à 4 lots
+ * et 6C à 4 lots passeraient tous les deux et feraient 8 contrats chez la
+ * firme. La taille part avec le bracket, donc elle se décide à la pose et ne
+ * peut plus être corrigée après.
  *
  * Rend 0 quand il ne reste pas la place d'une position : l'appelant ne doit
  * alors rien poser — c'est ce que la firme ferait de toute façon.
  */
-export function lotsPour(p: PairPlan, contratsOuverts: number, ordresAilleurs: boolean): number {
-  const libres = MAX_CONTRATS - contratsOuverts;
+export function lotsPour(p: PairPlan, contratsPris: number): number {
+  const libres = MAX_CONTRATS - contratsPris;
   if (libres <= 0) return 0;
-  if (contratsOuverts > 0 || ordresAilleurs) return Math.min(LOTS_BASE, libres);
-  return Math.min(lotsMaxDuPlan(p), libres);
+  return Math.min(lotsDuPlan(p), libres);
 }

@@ -86,9 +86,11 @@ export async function addPlanOrder(day: string, symbol: string, level: number, s
   const lineColor = couleurDuNiveau(p.levels, level, (await couleursDesNiveaux())[symbol]);
   // La même règle de taille que la pose automatique : voir src/lib/planSize.ts.
   const duJour = await prisma.planOrder.findMany({ where: { day } });
-  const contratsOuverts = duJour.filter((o) => o.status === "filled" && !o.closedAt).reduce((a, o) => a + o.lots, 0);
-  const ordresAilleurs = duJour.some((o) => o.symbol !== symbol && (o.status === "pending" || o.status === "proposed"));
-  const lots = lotsPour(p, contratsOuverts, ordresAilleurs);
+  // Les positions ouvertes ET les contrats réservés par les ordres en attente.
+  const contratsPris = duJour
+    .filter((o) => (o.status === "filled" && !o.closedAt) || o.status === "pending" || o.status === "proposed")
+    .reduce((a, o) => a + o.lots, 0);
+  const lots = lotsPour(p, contratsPris);
   if (lots <= 0) throw new Error("Plus de contrats disponibles : 5 au maximum chez la firme.");
   const cree = await prisma.planOrder.create({ data: { day, symbol, side, level, entry: px.entry, sl: px.sl, tp1: px.tp1, tp2: px.tp2, lineColor, lots } });
   await noterEvenement({ day, symbol, kind: "pose", message: `Ordre posé à la main : ${dit(cree, p.tick)}.` });
@@ -218,6 +220,31 @@ export async function markPlanOrderPulled(id: string) {
   await exigeProprietaire();
   const o = await prisma.planOrder.update({ where: { id }, data: { botCancelAt: new Date(), botError: null } });
   await noterEvenement({ day: o.day, symbol: o.symbol, kind: "bot", message: "Retrait confirmé à la main dans VolFix : les relances s'arrêtent." });
+  done();
+}
+
+/**
+ * Posé à la main : le bot a échoué, le trader l'a fait lui-même dans VolFix.
+ *
+ * Le besoin vient du 04.12.2026 : quand le bot renvoie une erreur — « image
+ * index out of range », la chart pas à l'endroit attendu — il n'y avait que
+ * « À REPRENDRE », qui le renvoie au bot. Rien pour dire que l'ordre existe
+ * bel et bien chez le courtier parce qu'on l'a posé soi-même.
+ *
+ * On écrit donc `botSentAt` comme si le bot avait réussi, et on efface
+ * l'erreur : l'ordre est chez le courtier, peu importe la main qui l'y a mis.
+ * Le bot ne le reprendra pas — sa liste à poser ne garde que ceux sans
+ * `botSentAt` — et l'écran arrête d'afficher une erreur qui n'a plus d'objet.
+ */
+export async function markPlanOrderPlaced(id: string) {
+  await exigeProprietaire();
+  const o = await prisma.planOrder.update({ where: { id }, data: { botSentAt: new Date(), botError: null } });
+  await noterEvenement({
+    day: o.day,
+    symbol: o.symbol,
+    kind: "bot",
+    message: "Posé à la main dans VolFix après l'échec du bot : il ne le reprendra pas.",
+  });
   done();
 }
 
