@@ -12,6 +12,11 @@ export const dynamic = "force-dynamic";
  * Seule la page qui les montait manquait.
  */
 export default async function ChecklistPage() {
+  /*
+    Les lignes passent ENTIÈRES. Les réduire à quatre champs avait fait
+    disparaître les idées de trade, les catégories et les listes de choix : la
+    ligne s'affichait, et ce qui pend dessous n'existait plus.
+  */
   const items = await getChecklistItems();
-  return <ChecklistTabs items={items.map((i) => ({ id: i.id, group: i.group, label: i.label, tab: i.tab }))} />;
+  return <ChecklistTabs items={items} />;
 }

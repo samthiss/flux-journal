@@ -34,7 +34,26 @@ import ColorCode from "@/components/ColorCode";
  * Une section se crée et se supprime comme une ligne.
  */
 
-type ChecklistItem = { id: string; group: string; label: string; tab?: string | null };
+/**
+ * Une ligne de checklist, telle que `ChecklistClient` l'attend, PLUS le `tab`
+ * qui sert à savoir dans quel onglet elle va.
+ *
+ * Les champs comptent tous, et en avoir oublié quatre en remontant la page
+ * (04.12.2026) a fait disparaître sans bruit les idées de trade, les
+ * catégories et les listes de choix : la ligne s'affichait, ses options non.
+ * Passer la ligne entière plutôt qu'une sélection évite de refaire le même
+ * oubli le jour où un champ s'ajoute.
+ */
+type ChecklistItem = {
+  id: string;
+  group: string;
+  label: string;
+  tab?: string | null;
+  category?: string | null;
+  options?: string | null;
+  allowsIdeas?: boolean;
+  setup?: string | null;
+};
 
 /** Où l'onglet lu la dernière fois est gardé. */
 const TAB_KEY = "checklist-tab";
