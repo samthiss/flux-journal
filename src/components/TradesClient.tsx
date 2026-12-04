@@ -99,18 +99,11 @@ function passeLesColonnes(
  * how it went — the rest is working notes, which is not what a link is sent
  * for.
  */
-function grilleEt(colonnes: typeof COLONNES, avecCases: boolean, avecSetup: boolean) {
-  /*
-    La date, le symbole, le sens, la taille, le P&L, le verdict, le setup. Le
-    R:R n'a pas de colonne, lui, puisqu'il ne se lit nulle part dans le
-    journal.
-
-    Le setup revient le 04.12.2026 avec son champ : enregistrer lequel de ses
-    deux setups un trade était, sans pouvoir le lire dans la liste, ne servait
-    à rien. Il est en dernier des figures parce qu'on le lit après le résultat,
-    jamais avant.
-  */
-  const figures = `100px 90px 70px 70px 110px 90px${avecSetup ? " 110px" : ""}`;
+function grilleEt(colonnes: typeof COLONNES, avecCases: boolean) {
+  // La date, le symbole, le sens, la taille, le P&L, le verdict. Le setup n'a
+  // plus de colonne depuis qu'il n'est plus affiché, le R:R non plus depuis
+  // qu'il ne se lit plus nulle part dans le journal.
+  const figures = "100px 90px 70px 70px 110px 90px";
   return `${avecCases ? "30px " : ""}${figures} ${colonnes.map((c) => c.largeur).join(" ")}`;
 }
 
@@ -228,13 +221,8 @@ export default function TradesClient({
 
   const [filterSymbol, setFilterSymbol] = useState(vue.symbol ?? "all");
   const [filterOutcome, setFilterOutcome] = useState(vue.outcome ?? "all");
-  /*
-    Le filtre de setup, remis le 04.12.2026 avec le champ. Il avait disparu le
-    19.11 au motif que la stratégie disait le setup ; elle ne le dit pas, les
-    deux setups se tradent sous le même corps de règles. Sans ce filtre, le
-    champ s'enregistre et ne se relit jamais.
-  */
-  const [filterSetup, setFilterSetup] = useState(vue.setup ?? "all");
+  // The setup filter is gone with the field (2026-11-19); a saved view that still carries one is read as "all".
+  const filterSetup = "all";
   const [filterStrategy, setFilterStrategy] = useState(vue.strategy ?? "all");
   const [filterEntry, setFilterEntry] = useState(vue.entry ?? "all");
   const [filterTp, setFilterTp] = useState(vue.tp ?? "all");
@@ -298,12 +286,7 @@ export default function TradesClient({
     });
   };
 
-  /*
-    Par un lien de partage, le tableau est plus court : le setup s'en va, comme
-    avant. Ce sont des notes de travail, et ce n'est pas pour ça qu'un lien
-    s'envoie.
-  */
-  const GRILLE = grilleEt(colonnes, !lectureSeule, !lectureSeule);
+  const GRILLE = grilleEt(colonnes, !lectureSeule);
 
   const choosePeriod = (next: string) => {
     setPeriod(next);
@@ -339,12 +322,6 @@ export default function TradesClient({
     [trades],
   );
   const sansStrategie = useMemo(() => trades.some((t) => !t.strategy), [trades]);
-  // Les setups réellement portés par des trades, comme pour les stratégies :
-  // proposer un setup qu'aucun trade ne porte vide le tableau sans un mot.
-  const setupOptions = useMemo(
-    () => [...new Set(trades.map((t) => t.setup).filter((s): s is string => Boolean(s)))].sort(),
-    [trades],
-  );
   // The same, for how the entry was taken.
   const entryOptions = useMemo(
     () => [...new Set(trades.map((t) => t.entryType).filter((s): s is string => Boolean(s)))].sort(),
@@ -357,13 +334,12 @@ export default function TradesClient({
   const strategyFilter =
     filterStrategy === "all" || filterStrategy === "none" || strategyOptions.includes(filterStrategy) ? filterStrategy : "all";
   const entryFilter = filterEntry === "all" || filterEntry === "none" || entryOptions.includes(filterEntry) ? filterEntry : "all";
-  const setupFilter = filterSetup === "all" || setupOptions.includes(filterSetup) ? filterSetup : "all";
 
   const filteredTrades = useMemo(() => {
     return filterByPeriod(withOutcome(trades), period, now)
       .filter((t) => filterSymbol === "all" || t.symbol === filterSymbol)
       .filter((t) => filterOutcome === "all" || t.outcome === filterOutcome)
-      .filter((t) => setupFilter === "all" || t.setup === setupFilter)
+      .filter((t) => filterSetup === "all" || t.setup === filterSetup)
       .filter((t) =>
         strategyFilter === "all" ? true : strategyFilter === "none" ? !t.strategy : t.strategy === strategyFilter,
       )
@@ -390,7 +366,7 @@ export default function TradesClient({
       )
       .slice()
       .reverse();
-  }, [trades, period, now, filterSymbol, filterOutcome, setupFilter, strategyFilter, entryFilter, filterTp, filterValidity]);
+  }, [trades, period, now, filterSymbol, filterOutcome, filterSetup, strategyFilter, entryFilter, filterTp, filterValidity]);
 
   /**
    * The rows actually on the page.
@@ -525,19 +501,6 @@ export default function TradesClient({
             something that is not on the page. */}
         {!lectureSeule && (
           <>
-        <select
-          value={setupFilter}
-          onChange={(e) => { setFilterSetup(e.target.value); noter({ setup: e.target.value }); }}
-          disabled={setupOptions.length === 0}
-          style={{ ...selectStyle, opacity: setupOptions.length === 0 ? 0.45 : 1 }}
-        >
-          <option value="all">Tous les setups</option>
-          {setupOptions.map((s) => (
-            <option key={s} value={s}>
-              {s}
-            </option>
-          ))}
-        </select>
         <select
           value={strategyFilter}
           onChange={(e) => { setFilterStrategy(e.target.value); noter({ strategy: e.target.value }); }}
@@ -796,7 +759,6 @@ export default function TradesClient({
           <div>Size</div>
           <div>P&amp;L</div>
           <div>Outcome</div>
-          {!lectureSeule && <div>Setup</div>}
           {colonnes.map((c) => (
             <div key={c.cle} style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
               {c.titre}
@@ -878,13 +840,6 @@ export default function TradesClient({
                   {outcome === "win" ? "Win" : outcome === "loss" ? "Loss" : "Break even"}
                 </span>
               </div>
-              {/* Le setup : lequel de ses deux il tradait. Discret, parce qu'il
-                  se lit en passant et non à chaque ligne. Absent du partage. */}
-              {!lectureSeule && (
-                <div style={{ fontSize: 11, color: "oklch(0.6 0 0)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                  {t.setup ?? ""}
-                </div>
-              )}
               {/* One cell per vocabulary, so a word always sits under the
                   heading that says what it is — as the figures do. */}
               {colonnes.map((c) => {
