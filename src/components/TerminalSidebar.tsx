@@ -25,6 +25,12 @@ const ITEMS = [
   { href: "/", label: "DASHBOARD", icon: "▦", key: "F2", group: "ANALYSE", owner: false, match: (p: string) => p === "/" },
   { href: "/trades", label: "TRADES", icon: "≡", key: "F3", group: "ANALYSE", owner: false, match: (p: string) => p.startsWith("/trades") || p.startsWith("/trade/") },
   { href: "/backtesting-databento", label: "BACKTESTING", icon: "↗", key: "F4", group: "ANALYSE", owner: true, match: (p: string) => p.startsWith("/backtesting") },
+  /*
+    Les notes étaient sorties du menu le 16.11.2026, quand il avait été réduit
+    aux pages du quotidien ; la page a continué de répondre à son adresse, mais
+    sans lien pour y aller. Remise le 04.12.2026 à sa demande.
+  */
+  { href: "/notes", label: "NOTES", icon: "✎", key: "F5", group: "ANALYSE", owner: true, match: (p: string) => p.startsWith("/notes") },
 ];
 
 const clock = (t: number, timeZone: string) => new Date(t).toLocaleTimeString("fr-FR", { timeZone, hour: "2-digit", minute: "2-digit" });
@@ -79,7 +85,7 @@ export default function TerminalSidebar({ owner, status }: { owner: boolean; sta
 
   const items = ITEMS.filter((i) => owner || !i.owner);
 
-  // F1–F4, as on the terminal: not while typing in a field.
+  // F1–F5, as on the terminal: not while typing in a field.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
