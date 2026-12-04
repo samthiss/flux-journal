@@ -4,6 +4,8 @@ import { useEffect, useState, type CSSProperties } from "react";
 import { accentColor } from "@/lib/theme";
 import { DEFAULT_MARKETS, loadMarket, saveMarket } from "@/lib/markets";
 import ChecklistClient from "@/components/ChecklistClient";
+import VolumeChecklist from "@/components/VolumeChecklist";
+import ColorCode from "@/components/ColorCode";
 
 /**
  * La checklist : la routine avant-marché, le Trading Plan, le mindset et le
@@ -18,10 +20,14 @@ import ChecklistClient from "@/components/ChecklistClient";
  * dont la section existait déjà dans l'onglet Trading Plan.
  *
  * Ce qui n'est PAS remis, et c'est volontaire : l'onglet « Calendrier
- * économique » et l'onglet « Lignes de volumes ». Les news vivent maintenant
- * dans le Trading Plan, à côté des heures qu'elles bloquent, et les redonner
- * ici en ferait deux endroits à lire pour une même question. Ils sont dans
- * l'historique si l'un des deux manque.
+ * économique ». Les news vivent maintenant dans le Trading Plan, à côté des
+ * heures qu'elles bloquent, et les redonner ici en ferait deux endroits à lire
+ * pour une même question. Il est dans l'historique s'il manque.
+ *
+ * Les « Lignes de volumes » sont remises le 04.12.2026 à sa demande : la
+ * procédure qui dit quoi tracer selon le jour de la semaine, et le code
+ * couleur qui va avec. Rien de ce qu'elle contient ne vient de la base —
+ * c'est une procédure écrite, pas une liste modifiable.
  *
  * Ce qui est remis est exactement ce qui y était : les quatre listes, leurs
  * groupes, leurs catégories et leurs setups viennent de la base, pas d'ici.
@@ -34,6 +40,7 @@ type ChecklistItem = { id: string; group: string; label: string; tab?: string | 
 const TAB_KEY = "checklist-tab";
 
 const TABS = [
+  { key: "volume", label: "Lignes de volumes" },
   { key: "premarket", label: "Pre-Market Analyse" },
   { key: "pretrade", label: "Trading Plan" },
   { key: "mindset", label: "Mindset & Discipline" },
@@ -106,6 +113,12 @@ export default function ChecklistTabs({ items }: { items: ChecklistItem[] }) {
         ))}
       </div>
 
+      {tab === "volume" && (
+        <div>
+          <VolumeChecklist market={market} />
+          <ColorCode />
+        </div>
+      )}
       {tab === "premarket" && (
         <ChecklistClient items={items.filter((i) => i.group !== POSTMARKET_GROUP && !i.tab)} market={market} />
       )}
