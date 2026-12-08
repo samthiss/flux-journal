@@ -180,7 +180,7 @@ const PAIRS: Record<string, { source: string; levels: number[]; excludeHours: nu
   ZS: { source: "GLBX-20261113-JL6JCCMRCH.zip", levels: [1154.25, 1199, 1229.5, 1238.75, 1294.75, 1329.75], excludeHours: [2, 3, 4, 5, 6, 7], tp1s: GRAIN_TP1, pick: { sl: 12, tp1: 10, tp2: 45 }, offset: -7 },
   // Set by the trader: TP1 at 5 with a 15-tick stop, the runner trailed at
   // 5 — wins five trades in six, where 40 relied on a handful of runs a year.
-  ZW: { source: "GLBX-20261113-P985XH3AXW.zip", levels: [505.25, 575, 606.5, 634.5, 680.25, 710.5], excludeHours: [8], tp1s: GRAIN_TP1, pick: { sl: 15, tp1: 5, tp2: 40 } },
+  ZW: { source: "GLBX-20261113-P985XH3AXW.zip", levels: [505.25, 575, 606.5, 634.5, 680.25, 710.5], excludeHours: [8], tp1s: GRAIN_TP1, pick: { sl: 15, tp1: 40 } },
 };
 
 /** The prop firm's account, MEDIUM: 2,000 trailed at the session's close, five contracts; 500 a day, the trader's own limit (the firm's is 1,000). */
