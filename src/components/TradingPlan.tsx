@@ -35,7 +35,7 @@ import {
 } from "@/lib/tradingPlan";
 import { TEINTES, NOMS, couleurDuNiveau, couleurSuivante, type Choisies, type Couleur } from "@/lib/lineColors";
 import { ETIQUETTES_BOT, MODES_BOT, botActif, poseSeul, type ModeBot } from "@/lib/botMode";
-import { LOTS_BASE, MAX_CONTRATS } from "@/lib/planSize";
+import { MAX_CONTRATS, lotsDuPlan } from "@/lib/planSize";
 import { setLevelColor, confirmPlanOrder, refusePlanOrder, addPlanOrder, closePlanOrder, fillPlanOrder, markPlanOrderPlaced, markPlanOrderPulled, removePlanOrder, resendPlanOrder, setPushPrefs, unfillPlanOrder } from "@/lib/actions/planOrders";
 import { addPushDevice, pushPublicKey, removePushDevice, sendTestPush } from "@/lib/actions/reminders";
 
@@ -1462,16 +1462,43 @@ export default function TradingPlan({
                 </span>
               )}
               {!d && pnlTk === null && <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 700, padding: "1px 6px", ...v.badge[1] }}>{v.badge[0]}</span>}
-              {/* La taille, seulement quand elle sort de l'ordinaire : 2 lots
-                  est le cas de toujours et n'a pas à être lu. */}
-              {o.lots !== LOTS_BASE && (
-                <span
-                  title="Posé alors que rien n'était ouvert ni en attente : la place des 5 contrats était libre."
-                  style={{ marginLeft: 8, fontSize: 11, fontWeight: 700, padding: "1px 6px", background: ORANGE, color: "#000" }}
-                >
-                  {o.lots} LOTS
-                </span>
-              )}
+              {/* La taille, TOUJOURS écrite sur un ordre qu'il doit poser ou
+                  qu'il tient.
+
+                  Elle était cachée quand elle valait 2, du temps où 2 était
+                  la taille de toutes les paires. Depuis la taille par paire
+                  du 04.12.2026 — 6N 4 · 6C 4 · ZS 3 · le reste 2 — un blanc
+                  ne veut plus dire « deux » : il ne dit rien, et le nombre de
+                  lots part avec le bracket, donc il se décide à la pose et ne
+                  se corrige plus après.
+
+                  Discrète quand c'est la taille du plan ; orange quand la
+                  réservation des contrats l'a rabotée, parce que c'est le
+                  seul cas où le nombre n'est pas celui qu'il attend. */}
+              {(attend || tenu) &&
+                (() => {
+                  const taille = p ? lotsDuPlan(p) : o.lots;
+                  const rabote = o.lots < taille;
+                  return (
+                    <span
+                      title={
+                        rabote
+                          ? `Réduit : la paire vaut ${taille} lots, mais les positions ouvertes et les ordres en attente occupent déjà le reste des ${MAX_CONTRATS} contrats.`
+                          : "La taille fixe de cette paire dans le plan."
+                      }
+                      style={{
+                        marginLeft: 8,
+                        fontSize: 11,
+                        fontWeight: 700,
+                        padding: "1px 6px",
+                        background: rabote ? ORANGE : "#1C1C1C",
+                        color: rabote ? "#000" : TXT,
+                      }}
+                    >
+                      {o.lots} {o.lots > 1 ? "LOTS" : "LOT"}
+                    </span>
+                  );
+                })()}
             </span>
 
             {/* Une position tenue se surveille en distance, pas en prix : SL et
