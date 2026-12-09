@@ -99,18 +99,18 @@ vérifier ce qui précède, ou ce que les fenêtres d'ordres imposent déjà.
 | 6C | **0,70165** · 0,7078 · 0,70965 · 0,71235 · 0,71705 · 0,7196 · 0,7269 · 0,72975 | 25 | 20 | 55 | 2h–14h | 250 $ |
 | ZN | 104'065 · 104'245 · 105'275 · 106'15 · 107'14 · 108'01 · 108'265 · 109'315 · 111'14 · 112'025 | 12 | 5 | 30 | 2h–14h | 375 $ |
 | ZS | 1154,25 · 1199,00 · 1229,50 · **1238,75** · 1294,75 · 1329,75 | 12 | 10 | 45 | 8h–14h seulement | 300 $ |
-| ZW | 505,25 · 575,00 · 606,50 · 634,50 · 680,25 · 710,50 | 15 | 5 | 40 | 2h–8h, 9h–14h | 375 $ |
+| ZW | 505,25 · 575,00 · 606,50 · 634,50 · 680,25 · 710,50 | 15 | **40** | **aucun** | 2h–8h, 9h–14h | 375 $ |
 
 Niveaux revus le 20.11.2026 comme des zones de 20 ticks : chaque ligne est posée au milieu des ticks qui gagnent, pour qu'une ligne placée 1 ou 2 ticks à côté marche encore (voir le journal du 20.11). ZS 1329,75 est nouveau et a encore trop peu de trades pour être jugé. 6E, 6N et ZN alignés sur le graphique du trader le 21.11 (ZN : 5 zones ajoutées, 1 à 3 trades chacune pour l'instant ; 109'315 et 108'01 ne marchent qu'au tick près). 6N 0,55355 et 0,54915 ajoutées le 02.12.2026 : aucun trade sur l'année testée, le carnet est inchangé (voir §5).
 
 **Pourquoi ces réglages :**
 
-- **Heures exclues** : ce sont les ouvertures de marché. À 2h, c'est Londres (6N). De 7h à 9h, c'est l'ouverture américaine avec les chiffres de 7h30 (6N). À 8h, c'est la réouverture des grains à 8h30 (ZW).
+- **Heures exclues** : ce sont les ouvertures de marché. À 2h, c'est Londres (6N). De 7h à 9h, c'est l'ouverture américaine avec les chiffres de 7h30 (6N). À 8h, c'est la réouverture des grains à 8h30 (ZW) — ZW ferme de 7h45 à 8h30, donc le prix ne rouvre pas, il saute, et un stop dans ce saut ne se remplit pas où le backtest le met. **C'est un principe de catégorie et non une mesure par paire** : mesuré le 09.12 à la demande du trader, ouvrir l'heure 8 à ZW donnerait 46 trades au lieu de 39 et +89 $/mois pour le même drawdown, mais les 8 trades ajoutés sont 4 pertes dans la première moitié de l'année et 4 gains dans la seconde, et leurs pertes sortent toutes à exactement −15 ticks, ce que cette réouverture ne garantit pas. **Pas ouvert.**
 - **6B seulement de 2h à 8h** : c'est la séance de Londres. Après, la séance américaine fait traverser les niveaux au sterling. Le matin seul fait 5 fois plus par trade, avec 2 fois moins de trades.
-- **ZW 15/5** : c'est moi qui l'ai choisi, pour avoir plus de trades gagnants.
+- **ZW 15/40, sans TP2** (08.12, voir §5) : l'ancien 15/5 avait été choisi pour avoir beaucoup de trades gagnants, et il en donnait 92 % — mais son point mort était à 66 %, donc il ne supportait pas une baisse du taux. **Le 40 n'est pas une cible : il n'est jamais atteint** (zéro fois sur 39 trades). Ce qui ferme ZW, c'est la sortie à 4 h — 28 trades sur 39 — et l'allonger coûte un tiers du résultat. Il faut donc lire ce réglage comme « pas de cible, sortie à l'horloge », et la ligne SORTIE MAX du journal est la vraie règle de cette paire.
 - **6E 25/30** (26.11) : le stop de 12 que j'avais choisi était à l'intérieur du bruit de l'euro — 30 trades stoppés sur 93, dont 23 après être passés en gain. Rien ne remonte derrière la position avant que TP1 tombe, donc un trade monté à +9 rendait tout. À 25/30 la paire fait 1 171 $/mois net au lieu de 570, avec un drawdown de 1 113 au lieu de 1 463. Voir le journal du 26.11.
 - **ZS au-delà du niveau, de 8h à 14h** : ZS dépasse ses niveaux avant de tourner, et la séance de jour des grains est la seule qui tienne.
-- **TP2** : il est placé juste sous les plus grosses courses du runner sur l'année, et environ 1 runner sur 10 l'atteint. VolFix exige un TP2 dans le bracket ; placé là, il ne gêne pas le trailing.
+- **TP2** : il est placé juste sous les plus grosses courses du runner sur l'année, et environ 1 runner sur 10 l'atteint. VolFix exige un TP2 dans le bracket ; placé là, il ne gêne pas le trailing. **ZW n'en a plus depuis le 08.12** : son TP1 passé à 40 est déjà plus loin que l'ancien TP2.
 
 Les prix d'entrée, de SL, de TP1, de TP2 et du 2e rebond de chaque niveau sont dans l'appli : onglet de la paire → « Prix par niveau ».
 
