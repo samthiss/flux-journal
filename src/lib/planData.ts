@@ -41,10 +41,10 @@ export async function loadPairPlans(ownerId: string): Promise<PairPlan[]> {
   return pairs;
 }
 
-/** Which reminders are on, and how far the bot works. */
+/** Which reminders are on, how far the bot works, and the size it poses. */
 export async function pushPrefs() {
   const r = await prisma.pushPrefs.findUnique({ where: { id: 1 } });
-  if (!r) return { id: 1, exit: true, news: true, pull: true, bot: true, approche: true, botMode: MODE_BOT_DEFAUT };
+  if (!r) return { id: 1, exit: true, news: true, pull: true, bot: true, approche: true, botMode: MODE_BOT_DEFAUT, challenge: false };
   // Le mode vient d'une colonne de texte : on ne laisse pas une valeur
   // inconnue décider si des ordres réels partent.
   return { ...r, botMode: modeBot(r.botMode) };

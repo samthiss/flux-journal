@@ -26,6 +26,11 @@ import { nombreSaisi, type Compte, type EtatCompte } from "@/lib/propAccounts";
  * LE PROFIT EST FACULTATIF, parce que le journal connaît les trades : donner
  * la date de début suffit. Le champ reste pour corriger, et la correction prime
  * — le chiffre de la firme est le seul qui décide si le compte est passé.
+ *
+ * LE MODE CHALLENGE EST ICI, en tête, et pas dans le panneau du BOT ni dans
+ * les notifications : c'est un réglage qui n'existe que pour passer un compte,
+ * donc il se lit à côté des comptes à passer. Les tailles et la mesure qui les
+ * a choisies sont dans `src/lib/planSize.ts`.
  */
 
 const ORANGE = accentColor;
@@ -154,8 +159,92 @@ function nouveauCompte(rang: number): Compte {
   };
 }
 
-export default function PropAccounts({ etats, onChange }: { etats: EtatCompte[]; onChange: (c: Compte[]) => void }) {
+/**
+ * L'interrupteur du mode challenge.
+ *
+ * Il dit la taille des DEUX modes, et pas seulement celle du mode courant :
+ * ce qu'on veut savoir avant de cliquer, c'est ce qui va changer. La taille du
+ * mode actif est en blanc, l'autre en gris.
+ *
+ * Écrit en orange quand il est allumé, comme tout ce qui demande un geste dans
+ * ce journal : le mode porte le risque par trade à 1000 $, donc un perdant
+ * termine la journée, et ça ne doit pas s'oublier allumé sur un compte financé.
+ */
+function ModeChallenge({
+  actif,
+  tailles,
+  pending,
+  onChange,
+}: {
+  actif: boolean;
+  tailles: { plan: string; challenge: string };
+  pending: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <div style={{ borderBottom: "1px solid #141414" }}>
+      <button
+        type="button"
+        aria-pressed={actif}
+        disabled={pending}
+        className="term-row"
+        onClick={() => onChange(!actif)}
+        style={{ cursor: "pointer", display: "flex", gap: 10, alignItems: "flex-start", width: "100%", textAlign: "left", padding: "8px 10px", border: 0, background: "transparent", fontFamily: "inherit", fontSize: "inherit", color: "inherit" }}
+      >
+        <span
+          style={{
+            width: 16,
+            height: 16,
+            flexShrink: 0,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 12,
+            fontWeight: 700,
+            ...(actif ? { background: ORANGE, color: "#000" } : { border: "1px solid #666" }),
+          }}
+        >
+          {actif ? "✓" : ""}
+        </span>
+        <span style={{ flex: 1 }}>
+          <span style={{ color: actif ? ORANGE : TXT, fontWeight: 700 }}>MODE CHALLENGE</span>
+          <span style={{ display: "block", color: DIM, fontSize: 11, marginTop: 3, lineHeight: 1.5 }}>
+            La taille montée pour passer un compte : 8 journées au lieu de 10 pour atteindre +3000 $, et un départ sur 134 qui casse
+            au lieu d&apos;aucun. Le risque par trade passe à 1000 $ — un seul perdant termine la journée.
+          </span>
+          <span style={{ display: "block", fontSize: 11, marginTop: 4, lineHeight: 1.5 }}>
+            <span style={{ color: actif ? TXT : DIM, fontWeight: actif ? 700 : 400 }}>challenge · {tailles.challenge}</span>
+            <span style={{ color: DIM }}> │ </span>
+            <span style={{ color: actif ? DIM : TXT, fontWeight: actif ? 400 : 700 }}>plan · {tailles.plan}</span>
+          </span>
+        </span>
+      </button>
+      {actif && (
+        <div style={{ color: ORANGE, fontSize: 11, padding: "0 10px 8px 36px", lineHeight: 1.5 }}>
+          À éteindre dès qu&apos;un compte est passé : cette taille sert à passer un compte, pas à en tenir un.
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function PropAccounts({
+  etats,
+  onChange,
+  challenge,
+  tailles,
+  pending = false,
+  onChallenge,
+}: {
+  etats: EtatCompte[];
+  onChange: (c: Compte[]) => void;
+  challenge: boolean;
+  tailles: { plan: string; challenge: string };
+  pending?: boolean;
+  onChallenge: (v: boolean) => void;
+}) {
   const comptes = etats.map((e) => e.compte);
+  const interrupteur = <ModeChallenge actif={challenge} tailles={tailles} pending={pending} onChange={onChallenge} />;
 
   /** Une seule voie d'écriture : un champ d'un compte, remplacé. */
   const patch = (id: string, p: Partial<Compte>) => onChange(comptes.map((c) => (c.id === id ? { ...c, ...p } : c)));
@@ -180,6 +269,7 @@ export default function PropAccounts({ etats, onChange }: { etats: EtatCompte[];
   if (!etats.length)
     return (
       <div>
+        {interrupteur}
         <div style={{ padding: "12px 10px 0", color: DIM, lineHeight: 1.6 }}>
           Aucun compte. Ajoute-en un pour suivre où tu en es de l&apos;objectif, et ce qui reste avant la limite.
         </div>
@@ -189,6 +279,7 @@ export default function PropAccounts({ etats, onChange }: { etats: EtatCompte[];
 
   return (
     <div>
+      {interrupteur}
       {etats.map((e) => {
         const c = e.compte;
         /* La barre est bornée à 100 % pour ne pas sortir de la carte, mais le

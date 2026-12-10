@@ -157,7 +157,7 @@ export async function remindersTick(now = Date.now()) {
      * n'aurait plus rien à annoncer.
      */
     const seul = poseSeul(prefs.botMode);
-    const prepares = await posesAutomatiques(now, plans, blocking, day, seul ? "pending" : "proposed");
+    const prepares = await posesAutomatiques(now, plans, blocking, day, seul ? "pending" : "proposed", prefs.challenge);
     if (prepares.length) console.log(seul ? "pose automatique :" : "ordres préparés :", prepares.join(" · "));
     const retires = await nettoyerPropositions(now, plans, blocking, day);
     if (retires.length) console.log("propositions retirées :", retires.join(" · "));

@@ -1118,6 +1118,19 @@ model PushPrefs {
    * sont écrites.
    */
   botMode String @default("semi")
+
+  /**
+   * Le MODE CHALLENGE : la taille montée tant qu'un compte n'est pas passé.
+   *
+   * Ni le bot ni les notifications, comme `botMode` déjà : cette ligne est
+   * devenue la ligne des réglages du plan. Une seconde table serait un second
+   * endroit à aller lire, et le plan en a déjà assez.
+   *
+   * Les tailles sont dans `src/lib/planSize.ts`, le seul endroit où elles sont
+   * écrites. Faux par défaut : la taille du plan est celle d'un compte financé,
+   * et c'est l'état normal.
+   */
+  challenge Boolean @default(false)
 }
 
 /** A reminder already sent, so a restart or a second tick does not send it twice. */

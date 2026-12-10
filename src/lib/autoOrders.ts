@@ -48,9 +48,13 @@ import { zonesTouchees } from "@/lib/zoneTouch";
  * sens et ses prix, et attend un CONFIRMER. Le bot ne voit que les `pending`,
  * donc une proposition ne part nulle part tant qu'elle n'est pas confirmée.
  *
+ * `challenge` est le mode taille, passé par l'appelant plutôt que relu ici :
+ * il a déjà les réglages en main, et deux lectures du même réglage dans la
+ * même passe pourraient ne pas dire la même chose.
+ *
  * Renvoie ce qui a été créé, pour le journal du serveur.
  */
-export async function posesAutomatiques(now: number, plans: PairPlan[], blocking: Blocking[], day: string, statut: "pending" | "proposed" = "pending"): Promise<string[]> {
+export async function posesAutomatiques(now: number, plans: PairPlan[], blocking: Blocking[], day: string, statut: "pending" | "proposed", challenge: boolean): Promise<string[]> {
   const [q, duJour, ouv, touchees] = await Promise.all([cotations(), prisma.planOrder.findMany({ where: { day } }), ouvertures(day), zonesTouchees(day)]);
   const poses: string[] = [];
 
@@ -137,7 +141,7 @@ export async function posesAutomatiques(now: number, plans: PairPlan[], blocking
     const contratsPris = duJour
       .filter((o) => (o.status === "filled" && !o.closedAt) || o.status === "pending" || o.status === "proposed")
       .reduce((a, o) => a + o.lots, 0);
-    const lots = lotsPour(p, contratsPris);
+    const lots = lotsPour(p, contratsPris, challenge);
     // Plus la place d'une position : la firme refuserait l'ordre de toute façon.
     if (lots <= 0) continue;
 
@@ -157,8 +161,12 @@ export async function posesAutomatiques(now: number, plans: PairPlan[], blocking
       encore : c'est donc le trader qui l'applique à la main, et il ne le fera
       que s'il la voit avant de cliquer. À 2 lots, rien n'est dit — c'est le
       cas de toujours.
+
+      EN MODE CHALLENGE, la taille est écrite TOUJOURS, 2 lots compris : rien
+      n'y est le cas de toujours, et un blanc se lirait comme la taille du
+      plan alors que c'est justement ce qui a changé.
     */
-    const taille = lots === LOTS_BASE ? "" : `${lots} LOTS · `;
+    const taille = !challenge && lots === LOTS_BASE ? "" : `${lots} LOTS · `;
     const quoi = `${taille}${side === "Long" ? "Achat" : "Vente"} ${fmtPrice(proche.niveau, c.symbol, p.tick)} · entrée ${fmtPrice(px.entry, c.symbol, p.tick)} · SL ${fmtPrice(px.sl, c.symbol, p.tick)} · trait ${NOMS[lineColor]}`;
     await noterEvenement({
       day,

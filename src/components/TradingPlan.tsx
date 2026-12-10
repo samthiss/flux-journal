@@ -35,7 +35,7 @@ import {
 } from "@/lib/tradingPlan";
 import { TEINTES, NOMS, couleurDuNiveau, couleurSuivante, type Choisies, type Couleur } from "@/lib/lineColors";
 import { ETIQUETTES_BOT, MODES_BOT, botActif, poseSeul, type ModeBot } from "@/lib/botMode";
-import { MAX_CONTRATS, lotsDuPlan } from "@/lib/planSize";
+import { MAX_CONTRATS, RISQUE_CHALLENGE, lotsDuPlan } from "@/lib/planSize";
 import { CLE_COMPTES, ecrireComptes, etatCompte, lireComptes, resumeComptes, type Compte } from "@/lib/propAccounts";
 import PropAccounts from "@/components/PropAccounts";
 import { setLevelColor, confirmPlanOrder, refusePlanOrder, addPlanOrder, closePlanOrder, fillPlanOrder, markPlanOrderPlaced, markPlanOrderPulled, removePlanOrder, resendPlanOrder, setPushPrefs, unfillPlanOrder } from "@/lib/actions/planOrders";
@@ -77,7 +77,7 @@ export type PlanOrderRow = {
   /** La couleur du trait à tracer sur la chart pour que le bot pose dessus. */
   lineColor: string | null;
 };
-type Prefs = { exit: boolean; news: boolean; pull: boolean; bot: boolean; approche: boolean; botMode: ModeBot };
+type Prefs = { exit: boolean; news: boolean; pull: boolean; bot: boolean; approche: boolean; botMode: ModeBot; challenge: boolean };
 
 // ---- A small store over localStorage: the checklist and the drawdown, kept in the browser ----
 const LS_EVENT = "trading-plan-store";
@@ -1174,6 +1174,38 @@ export default function TradingPlan({
    */
   const botOn = botActif(prefs.botMode);
 
+  /**
+   * Les tailles des deux modes, écrites pour l'interrupteur du challenge.
+   *
+   * Calculées avec `lotsDuPlan` et pas recopiées à la main : la taille se lit
+   * à quatre endroits, et une liste écrite ici serait la cinquième, celle qui
+   * dérive sans que rien ne la contredise.
+   */
+  const tailles = {
+    plan: pairs.map((p) => `${p.symbol} ${lotsDuPlan(p, false)}`).join(" · "),
+    challenge: pairs.map((p) => `${p.symbol} ${lotsDuPlan(p, true)}`).join(" · "),
+  };
+
+  /* Le titre du panneau des comptes dit le mode : allumé, c'est la taille qui
+     part avec chaque ordre, et ça se voit sans ouvrir le panneau. */
+  const titreComptes = prefs.challenge
+    ? "MODE CHALLENGE"
+    : resume.total
+      ? `${resume.passes}/${resume.total} PASSÉ${resume.passes > 1 ? "S" : ""}`
+      : "AUCUN";
+
+  /** Le panneau des comptes, rendu une fois et posé dans les deux mises en page. */
+  const panneauComptes = (
+    <PropAccounts
+      etats={etats}
+      onChange={(c: Compte[]) => setComptes(ecrireComptes(c))}
+      challenge={prefs.challenge}
+      tailles={tailles}
+      pending={pending}
+      onChallenge={(v) => act(() => setPushPrefs({ ...prefs, challenge: v }))}
+    />
+  );
+
   /** What an order's row says, the same on a desk and a phone. */
   /**
    * Ce que le bot Telegram a reçu de cet ordre.
@@ -1534,14 +1566,16 @@ export default function TradingPlan({
                   seul cas où le nombre n'est pas celui qu'il attend. */}
               {(attend || tenu) &&
                 (() => {
-                  const taille = p ? lotsDuPlan(p) : o.lots;
+                  const taille = p ? lotsDuPlan(p, prefs.challenge) : o.lots;
                   const rabote = o.lots < taille;
                   return (
                     <span
                       title={
                         rabote
                           ? `Réduit : la paire vaut ${taille} lots, mais les positions ouvertes et les ordres en attente occupent déjà le reste des ${MAX_CONTRATS} contrats.`
-                          : "La taille fixe de cette paire dans le plan."
+                          : prefs.challenge
+                            ? `La taille de cette paire en MODE CHALLENGE, risque porté à ${RISQUE_CHALLENGE} $ par trade.`
+                            : "La taille fixe de cette paire dans le plan."
                       }
                       style={{
                         marginLeft: 8,
@@ -2230,9 +2264,9 @@ export default function TradingPlan({
             après coup. */}
         <Panel
           title="COMPTES PROP FIRM"
-          right={resume.total ? `${resume.passes}/${resume.total} PASSÉ${resume.passes > 1 ? "S" : ""}` : "AUCUN"}
+          right={titreComptes}
         >
-          <PropAccounts etats={etats} onChange={(c: Compte[]) => setComptes(ecrireComptes(c))} />
+          {panneauComptes}
         </Panel>
 
         <Panel title="FIL DE LA SÉANCE" right={filVu.length ? `${filVu.length} ÉVÉNEMENT${filVu.length > 1 ? "S" : ""}` : "RIEN ENCORE"}>
@@ -2487,8 +2521,8 @@ export default function TradingPlan({
           })}
 
           </MobileHead>
-          <MobileHead title="COMPTES PROP FIRM" right={resume.total ? `${resume.passes}/${resume.total} PASSÉ${resume.passes > 1 ? "S" : ""}` : "AUCUN"}>
-            <PropAccounts etats={etats} onChange={(c: Compte[]) => setComptes(ecrireComptes(c))} />
+          <MobileHead title="COMPTES PROP FIRM" right={titreComptes}>
+            {panneauComptes}
           </MobileHead>
           <MobileHead title="FIL DE LA SÉANCE" right={filVu.length ? `${filVu.length} ÉVÉNEMENT${filVu.length > 1 ? "S" : ""}` : "RIEN ENCORE"}>
           {panneauFil}

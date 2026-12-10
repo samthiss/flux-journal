@@ -40,6 +40,9 @@
  * La version « 3 lots partout dès qu'on est à plat » avait été écartée le
  * 02.12.2026 parce qu'elle portait le drawdown à 1 394 et la pire journée à
  * −957. Elle le reste : la règle par paire obtient plus sans ce coût.
+ *
+ * TOUT CE QUI PRÉCÈDE VAUT POUR UN COMPTE FINANCÉ. Un compte à passer est une
+ * autre question — voir le mode challenge plus bas.
  */
 import type { PairPlan } from "@/lib/tradingPlan";
 
@@ -62,21 +65,67 @@ export const LOTS_BASE = 2;
 export const LOTS_PAR_PAIRE: Record<string, number> = { "6N": 4, "6C": 4, ZS: 3 };
 
 /**
- * Les lots que la règle des 500 $ autorise sur cette paire, au plus 5.
+ * LE MODE CHALLENGE : la taille montée tant qu'un compte n'est pas passé.
+ *
+ * Un compte à passer n'est pas un compte à tenir. L'objectif est +3000 $ avant
+ * −2000 $ de drawdown, et le drawdown ne coûte alors PAS d'argent : il ne coûte
+ * que le compte. La seule question est donc le taux de casse, pas le profit.
+ *
+ * Rejoué le 10.12.2026 depuis chacune des 134 journées de départ de l'année
+ * (`scripts/essai-taille-carnet.ts` pour la mécanique), avec la limite du jour
+ * traitée comme PERDANTE du compte, le cas sévère :
+ *
+ *   taille du plan   100 % passés, 0 % cassés, 10 journées, pire creux  −787 $
+ *   ×1,5 (ci-dessous) 99 % passés, 1 % cassé,   8 journées, pire creux −1376 $
+ *   5 lots partout    96 % passés, 4 % cassés,  7 journées, pire creux −1595 $
+ *
+ * ×1,5 ACHÈTE DEUX JOURNÉES POUR UN DÉPART SUR 134. Au-delà, non : 5 lots
+ * partout ne gagne qu'une journée de plus et quadruple les journées à −1000 $
+ * (4 contre 1 sur l'année).
+ *
+ * LE RISQUE PAR TRADE PASSE À 1000 $, et c'est ce qui rend ×1,5 atteignable :
+ * les 500 $ sont sa règle personnelle, la vraie limite de la firme est la perte
+ * journalière de 1000 $. Sans ça, ZN et ZW resteraient à 2 lots (15 × 12,5 × 3
+ * = 563 $) et la montée ne porterait que sur 6E et 6B.
+ *
+ * CE QUE ÇA COÛTE, et il faut le savoir : à 1000 $ par trade, un seul perdant
+ * termine la journée, et le moindre glissement la dépasse. C'est tenable pour
+ * passer un compte, pas pour en tenir un — d'où l'interrupteur, et pas un
+ * changement de constante qu'on oublierait d'éteindre.
+ */
+export const RISQUE_CHALLENGE = 1000;
+
+/** La taille de base en mode challenge : celle du plan, ×1,5. */
+export const LOTS_BASE_CHALLENGE = 3;
+
+/** La taille par paire en mode challenge. Une absence vaut `LOTS_BASE_CHALLENGE`. */
+export const LOTS_CHALLENGE: Record<string, number> = { "6N": 5, "6C": 5, ZS: 5 };
+
+/**
+ * Les lots que la règle du risque autorise sur cette paire, au plus 5.
  *
  * 6N et 6C tombent exactement sur 500 $ à 4 lots : la limite est « jamais
- * plus de 500 », donc 500 passe. Sert de garde-fou au tableau ci-dessus : une
- * taille qui violerait les 500 $ est ramenée à ce que le risque permet, même
+ * plus de 500 », donc 500 passe. Sert de garde-fou aux tableaux ci-dessus : une
+ * taille qui violerait le risque par trade est ramenée à ce qu'il permet, même
  * si quelqu'un l'écrit dans `LOTS_PAR_PAIRE`.
+ *
+ * `challenge` n'a pas de valeur par défaut, ici et dans tout ce fichier : la
+ * taille se lit à quatre endroits — reminders, autoOrders, LIVE et PAIRES — et
+ * un défaut laisserait l'un d'eux poser la taille du plan pendant que les
+ * autres posent celle du challenge. Les quatre ou aucun.
  */
-export function lotsMaxDuPlan(p: PairPlan): number {
+export function lotsMaxDuPlan(p: PairPlan, challenge: boolean): number {
   const parLot = p.sl * p.tickValue;
-  if (!(parLot > 0)) return LOTS_BASE;
-  return Math.max(1, Math.min(MAX_CONTRATS, Math.floor(RISQUE_MAX_TRADE / parLot)));
+  if (!(parLot > 0)) return challenge ? LOTS_BASE_CHALLENGE : LOTS_BASE;
+  return Math.max(1, Math.min(MAX_CONTRATS, Math.floor((challenge ? RISQUE_CHALLENGE : RISQUE_MAX_TRADE) / parLot)));
 }
 
-/** La taille voulue sur cette paire, jamais au-delà de ce que 500 $ permettent. */
-export const lotsDuPlan = (p: PairPlan) => Math.min(LOTS_PAR_PAIRE[p.symbol] ?? LOTS_BASE, lotsMaxDuPlan(p));
+/** La taille voulue sur cette paire, jamais au-delà de ce que le risque permet. */
+export const lotsDuPlan = (p: PairPlan, challenge: boolean) =>
+  Math.min(
+    challenge ? (LOTS_CHALLENGE[p.symbol] ?? LOTS_BASE_CHALLENGE) : (LOTS_PAR_PAIRE[p.symbol] ?? LOTS_BASE),
+    lotsMaxDuPlan(p, challenge)
+  );
 
 /**
  * Les lots de l'ordre qu'on pose maintenant.
@@ -91,8 +140,8 @@ export const lotsDuPlan = (p: PairPlan) => Math.min(LOTS_PAR_PAIRE[p.symbol] ?? 
  * Rend 0 quand il ne reste pas la place d'une position : l'appelant ne doit
  * alors rien poser — c'est ce que la firme ferait de toute façon.
  */
-export function lotsPour(p: PairPlan, contratsPris: number): number {
+export function lotsPour(p: PairPlan, contratsPris: number, challenge: boolean): number {
   const libres = MAX_CONTRATS - contratsPris;
   if (libres <= 0) return 0;
-  return Math.min(lotsDuPlan(p), libres);
+  return Math.min(lotsDuPlan(p, challenge), libres);
 }

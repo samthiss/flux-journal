@@ -90,7 +90,7 @@ export async function addPlanOrder(day: string, symbol: string, level: number, s
   const contratsPris = duJour
     .filter((o) => (o.status === "filled" && !o.closedAt) || o.status === "pending" || o.status === "proposed")
     .reduce((a, o) => a + o.lots, 0);
-  const lots = lotsPour(p, contratsPris);
+  const lots = lotsPour(p, contratsPris, (await pushPrefs()).challenge);
   if (lots <= 0) throw new Error("Plus de contrats disponibles : 5 au maximum chez la firme.");
   const cree = await prisma.planOrder.create({ data: { day, symbol, side, level, entry: px.entry, sl: px.sl, tp1: px.tp1, tp2: px.tp2, lineColor, lots } });
   await noterEvenement({ day, symbol, kind: "pose", message: `Ordre posé à la main : ${dit(cree, p.tick)}.` });
@@ -339,11 +339,11 @@ export async function closePlanOrder(id: string, outcome: Outcome, extra: number
   done();
 }
 
-export async function setPushPrefs(prefs: { exit: boolean; news: boolean; pull: boolean; bot: boolean; approche: boolean; botMode: string }) {
+export async function setPushPrefs(prefs: { exit: boolean; news: boolean; pull: boolean; bot: boolean; approche: boolean; botMode: string; challenge: boolean }) {
   await exigeProprietaire();
   // `modeBot` plutôt que la valeur reçue : un mode inconnu vaut « semi », pas
   // la pose automatique.
-  const data = { exit: !!prefs.exit, news: !!prefs.news, pull: !!prefs.pull, bot: !!prefs.bot, approche: !!prefs.approche, botMode: modeBot(prefs.botMode) };
+  const data = { exit: !!prefs.exit, news: !!prefs.news, pull: !!prefs.pull, bot: !!prefs.bot, approche: !!prefs.approche, botMode: modeBot(prefs.botMode), challenge: !!prefs.challenge };
   await prisma.pushPrefs.upsert({ where: { id: 1 }, create: { id: 1, ...data }, update: data });
   done();
 }
