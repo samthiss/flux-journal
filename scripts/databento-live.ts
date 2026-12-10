@@ -30,6 +30,16 @@
  * session, et imprime les cinq premiers messages de chaque genre avant de
  * raccrocher. Elle n'écrit RIEN en base.
  *
+ * CE QUE LA SONDE A DÉJÀ ÉTABLI, le 10.12.2026 : l'hôte, le port, le format des
+ * messages de contrôle et le calcul CRAM sont bons — le gateway répond
+ * `lsg_version=0.9.4` puis lit l'empreinte sans broncher. Il refuse ensuite sur
+ * `success=0|error=A live data license is required to access GLBX.MDP3`, et
+ * c'est une LICENCE, pas la clé ni la facturation : la licence de données live
+ * se demande au CME, séparément du plan Databento, par « Activate live data »
+ * dans le portail. Cette erreur-là arrive à la poignée de main, avant tout
+ * abonnement — donc la voir ne dit rien sur l'encodage ni sur la symbologie,
+ * qui restent les deux inconnues.
+ *
  * Protocole : https://databento.com/docs/api-live/message-flows/authentication
  */
 import { createHash } from "node:crypto";
