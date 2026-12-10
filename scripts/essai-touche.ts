@@ -56,6 +56,21 @@ const TOLERANCE = Number(process.env.TOLERANCE ?? 2);
 const REARM = Number(process.env.REARM ?? 30);
 /** La fenêtre pendant laquelle on regarde ce que le prix fait, en heures. */
 const HEURES = Number(process.env.HEURES ?? 4);
+/**
+ * Le demi-balayage autour du prix donné, en ticks. 0 pour ne tester que lui.
+ *
+ * POURQUOI IL EST ACTIVÉ PAR DÉFAUT. Le trader trace à vue, dans une bande
+ * d'une vingtaine de ticks : savoir que 1,097 se détache ne sert à rien si le
+ * tick voisin ne se détache pas, parce qu'il ne reposera pas sa ligne au tick.
+ * Un PALIER large est une ligne qu'il peut tracer ; un pic isolé est du hasard
+ * qu'on ne saura pas reproduire.
+ *
+ * Les CONTRÔLES ne sont calculés QU'UNE FOIS, sur le prix central, et servent
+ * de référence à toute la bande. C'est dix fois moins de calcul, et c'est aussi
+ * plus juste : une seule référence de voisinage pour toutes les positions, donc
+ * les rangs se comparent entre eux.
+ */
+const BANDE = Number(process.env.BANDE ?? 10);
 
 if (!(NIVEAU > 0)) {
   console.error(`Il faut un niveau.\n\n  NIVEAU=1.1005 npx tsx scripts/essai-touche.ts\n\nOptions : SYMBOL, SRC, DEPUIS, JUSQUA, TOLERANCE (2 tk), REARM (30 tk), HEURES (4).`);
@@ -198,50 +213,83 @@ function toucher(d: Dataset, prix: number, tick: number, sl: number, tp1: number
   }
 
   const taux = (r: Resultat) => (r.rebonds + r.casses ? (100 * r.rebonds) / (r.rebonds + r.casses) : 0);
-  console.log("prix               │ touches │ rebonds │ cassures │ ni l'un │ taux de rebond │ MFE moy │ MAE moy");
-  console.log("───────────────────┼─────────┼─────────┼──────────┼─────────┼────────────────┼─────────┼────────");
-  const dire = (nom: string, r: Resultat, marque = "") =>
-    console.log(
-      `${nom.padEnd(18)} │ ${String(r.n).padStart(7)} │ ${String(r.rebonds).padStart(7)} │ ${String(r.casses).padStart(8)} │ ${String(r.rien).padStart(7)} │ ${taux(r).toFixed(1).padStart(13)} % │ ${r.mfe.toFixed(1).padStart(7)} │ ${r.mae.toFixed(1).padStart(7)}${marque}`
-    );
-  dire(`${NIVEAU} (ta ligne)`, vrai, "   ← ta ligne");
-  for (const c of controles) dire(`  ${c.prix.toFixed(5)} (${c.ecart >= 0 ? "+" : ""}${c.ecart})`, c.r);
 
   if (!controles.length) {
-    console.log("\nAucun prix de contrôle n'a assez de touches : rien à comparer.");
+    console.log("Aucun prix de contrôle n'a assez de touches : rien à comparer.");
     return;
   }
 
-  /*
-    Le verdict est un RANG, pas un seuil. « 46 % de rebonds » ne veut rien dire
-    tout seul ; « 46 % quand le voisinage fait 41 % en médiane, et mieux que 18
-    contrôles sur 22 » est une affirmation qu'on peut peser.
-  */
   const tauxControles = controles.map((c) => taux(c.r)).sort((x, y) => x - y);
   const med = tauxControles[Math.floor(tauxControles.length / 2)];
-  const moyenne = tauxControles.reduce((s, x) => s + x, 0) / tauxControles.length;
-  const ecartType = Math.sqrt(tauxControles.reduce((s, x) => s + (x - moyenne) ** 2, 0) / tauxControles.length);
-  const battus = controles.filter((c) => taux(c.r) < taux(vrai)).length;
-  const z = ecartType > 0 ? (taux(vrai) - moyenne) / ecartType : 0;
-  const mfeMed = [...controles.map((c) => c.r.mfe)].sort((x, y) => x - y)[Math.floor(controles.length / 2)];
+  const moyenne = tauxControles.reduce((s2, x) => s2 + x, 0) / tauxControles.length;
+  const ecartType = Math.sqrt(tauxControles.reduce((s2, x) => s2 + (x - moyenne) ** 2, 0) / tauxControles.length);
+  /** Le rang d'un taux parmi les contrôles, et son écart en sigmas. */
+  const situer = (t: number) => ({
+    battus: controles.filter((c) => taux(c.r) < t).length,
+    z: ecartType > 0 ? (t - moyenne) / ecartType : 0,
+  });
 
-  console.log(`\nTa ligne : ${taux(vrai).toFixed(1)} % de rebonds sur ${vrai.rebonds + vrai.casses} touches tranchées (${vrai.n} touches en tout).`);
-  console.log(`Le voisinage : ${med.toFixed(1)} % en médiane sur ${controles.length} prix de contrôle (moyenne ${moyenne.toFixed(1)} %, écart-type ${ecartType.toFixed(1)}).`);
-  console.log(`Rang : meilleure que ${battus} contrôles sur ${controles.length} · écart ${z >= 0 ? "+" : ""}${z.toFixed(2)} écart-type.`);
-  console.log(`Excursion favorable moyenne : ${vrai.mfe.toFixed(1)} ticks contre ${mfeMed.toFixed(1)} pour le voisinage.`);
+  console.log(`Le VOISINAGE, calculé une fois et servant de référence à toute la bande :`);
+  console.log(`  ${controles.length} prix de contrôle à 50-150 ticks · ${med.toFixed(1)} % de rebonds en médiane (moyenne ${moyenne.toFixed(1)} %, écart-type ${ecartType.toFixed(1)})\n`);
 
-  const part = battus / controles.length;
+  /*
+    La bande, tick par tick. Une ligne tracée à vue doit se détacher sur
+    plusieurs ticks d'affilée, sinon c'est un pic que la main ne retrouvera pas.
+  */
+  const positions: { ecart: number; prix: number; r: Resultat; t: number; battus: number; z: number }[] = [];
+  for (let k = -BANDE; k <= BANDE; k++) {
+    const prix = Number((NIVEAU + k * spec.tickSize).toFixed(8));
+    const r = k === 0 ? vrai : toucher(d, prix, spec.tickSize, sl, tp1);
+    const t = taux(r);
+    positions.push({ ecart: k, prix, r, t, ...situer(t) });
+  }
+
+  console.log("  écart │     prix │ touches │ tranchées │ rebond │ rang │  écart │ cassure moy");
+  console.log("  ──────┼──────────┼─────────┼───────────┼────────┼──────┼────────┼────────────");
+  for (const p of positions) {
+    const tranchees = p.r.rebonds + p.r.casses;
+    const fort = p.battus >= controles.length * 0.9 && p.z >= 1.5;
+    console.log(
+      `  ${(p.ecart >= 0 ? `+${p.ecart}` : `${p.ecart}`).padStart(5)} │ ${p.prix.toFixed(5).padStart(8)} │ ${String(p.r.n).padStart(7)} │ ${String(tranchees).padStart(9)} │ ${p.t.toFixed(1).padStart(5)} % │ ${`${p.battus}/${controles.length}`.padStart(5)} │ ${(p.z >= 0 ? "+" : "") + p.z.toFixed(2)} σ │ ${p.r.mae.toFixed(1).padStart(8)} tk${p.ecart === 0 ? "   ← ton prix" : fort ? "   ·" : ""}`
+    );
+  }
+
+  /*
+    Le plus long palier d'affilée : des positions qui battent 90 % des contrôles
+    à plus de 1,5 écart-type. C'est le seul verdict qui compte, parce que c'est
+    ce que la main peut viser.
+  */
+  const bon = (p: (typeof positions)[number]) => p.battus >= controles.length * 0.9 && p.z >= 1.5;
+  let meilleur = { debut: 0, long: 0 };
+  let courant = 0;
+  for (let i = 0; i < positions.length; i++) {
+    courant = bon(positions[i]) ? courant + 1 : 0;
+    if (courant > meilleur.long) meilleur = { debut: i - courant + 1, long: courant };
+  }
+  const centre = positions[Math.floor(positions.length / 2)];
+
+  console.log(`\nTon prix : ${centre.t.toFixed(1)} % de rebonds sur ${centre.r.rebonds + centre.r.casses} touches tranchées, rang ${centre.battus}/${controles.length}, ${centre.z >= 0 ? "+" : ""}${centre.z.toFixed(2)} σ.`);
+  if (meilleur.long) {
+    const de = positions[meilleur.debut];
+    const a2 = positions[meilleur.debut + meilleur.long - 1];
+    const mid = positions[meilleur.debut + Math.floor((meilleur.long - 1) / 2)];
+    console.log(`Palier : ${meilleur.long} ticks d'affilée, de ${de.prix.toFixed(5)} à ${a2.prix.toFixed(5)} · milieu ${mid.prix.toFixed(5)}`);
+  } else console.log("Palier : aucun — aucune position ne se détache franchement du voisinage.");
+
+  const dedans = meilleur.long > 0 && centre.ecart >= positions[meilleur.debut].ecart && centre.ecart <= positions[meilleur.debut + meilleur.long - 1].ecart;
   console.log(
-    vrai.rebonds + vrai.casses < 20
-      ? `\n~ RIEN À CONCLURE — ${vrai.rebonds + vrai.casses} touches tranchées seulement. Élargis la période ou la tolérance.`
-      : part >= 0.8 && z >= 1
-        ? `\n✓ STRUCTURE — le prix repart nettement plus souvent ici qu'au voisinage.`
-        : part <= 0.2 && z <= -1
-          ? `\n✗ PIRE QUE LE VOISINAGE — à ce prix le prix casse plus souvent qu'ailleurs.`
-          : `\n= PRIX COMME UN AUTRE — l'écart au voisinage ne sort pas du bruit (rang ${battus}/${controles.length}, ${z >= 0 ? "+" : ""}${z.toFixed(2)} σ).`
+    centre.r.rebonds + centre.r.casses < 20
+      ? `\n~ RIEN À CONCLURE — ${centre.r.rebonds + centre.r.casses} touches tranchées seulement.`
+      : meilleur.long >= 5 && dedans
+        ? `\n✓ STRUCTURE, ET UN PALIER — ${meilleur.long} ticks se détachent et ton prix est dedans. Une ligne que ta main peut viser.`
+        : meilleur.long >= 5
+          ? `\n~ STRUCTURE À CÔTÉ — le palier existe mais ton prix n'est pas dedans. Vise ${positions[meilleur.debut + Math.floor((meilleur.long - 1) / 2)].prix.toFixed(5)}.`
+          : meilleur.long > 0
+            ? `\n~ PIC ISOLÉ — ${meilleur.long} tick(s) seulement se détachent. Ta main ne le retrouvera pas ; je ne m'y fierais pas.`
+            : `\n= PRIX COMME UN AUTRE — rien dans la bande ne sort du voisinage.`
   );
   console.log(`
 Ce tableau ne dit PAS des dollars. Il dit si la ligne se distingue de son
-voisinage, avec assez d'observations pour que l'écart veuille dire quelque
-chose. Les dollars se jugeront en avant.`);
+voisinage, et sur combien de ticks, avec assez d'observations pour que l'écart
+veuille dire quelque chose. Les dollars se jugeront en avant.`);
 })();
