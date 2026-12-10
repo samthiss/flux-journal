@@ -46,6 +46,25 @@ const BANDE = Number(process.env.BANDE ?? 10);
 const SRC = process.env.SRC ?? "";
 /** Où couper entre « ce qu'il a pu regarder » et « le vrai chiffre ». */
 const COUPE = process.env.COUPE ?? "";
+/**
+ * Inverse les deux moitiés : c'est la PREMIÈRE qui juge.
+ *
+ * Pour une ligne tracée sur les rebonds RÉCENTS, la période inconnue est le
+ * passé lointain, pas le futur. Juger la seconde moitié reviendrait alors à
+ * mesurer sur ce qu'il vient de regarder. Le test à l'envers dans le temps est
+ * un vrai hors échantillon : ces passages-là, il ne les a pas vus en traçant.
+ */
+const INVERSE = process.env.INVERSE === "1";
+/**
+ * La fenêtre regardée, si on ne veut pas tout le fichier.
+ *
+ * `DEPUIS=2025-12-10` limite la mesure aux douze derniers mois : c'est la
+ * période que le trader a sous les yeux quand il trace, donc celle dont il veut
+ * le chiffre — en sachant que la coupe interne reste alors le seul garde-fou
+ * contre le cercle « tracé puis mesuré sur la même chose ».
+ */
+const DEPUIS = process.env.DEPUIS ?? "";
+const JUSQUA = process.env.JUSQUA ?? "";
 
 if (!(NIVEAU > 0)) {
   console.error(`Il faut un niveau.\n\n  NIVEAU=1.096 npx tsx scripts/essai-ligne.ts\n\nOptions : SYMBOL (6E), BANDE (10 ticks), SRC (source des barres), COUPE (AAAA-MM-JJ).`);
@@ -68,7 +87,12 @@ function tranche(d: Dataset, de: number, a: number): Dataset {
   if (!pair || !spec) throw new Error(`paire inconnue : ${SYMBOL}`);
   const lots = LOTS_PAR_PAIRE[SYMBOL] ?? LOTS_BASE;
   const frais = FRAIS[SYMBOL] * 2 * lots;
-  const tout = bars(SYMBOL, SRC || pair.source);
+  const brut = bars(SYMBOL, SRC || pair.source);
+  const tout =
+    DEPUIS || JUSQUA
+      ? tranche(brut, DEPUIS ? Date.parse(`${DEPUIS}T00:00:00Z`) : brut.from, JUSQUA ? Date.parse(`${JUSQUA}T23:59:00Z`) : brut.to)
+      : brut;
+  if (tout.n < 100) throw new Error(`pas de barres dans la fenêtre (le fichier va du ${new Date(brut.from).toISOString().slice(0, 10)} au ${new Date(brut.to).toISOString().slice(0, 10)})`);
   const dev = newsCurrencies(SYMBOL);
   const events = await getHighImpactBetween(new Date(tout.from - 864e5), new Date(tout.to + 864e5), dev);
   if (!events) throw new Error("calendrier illisible");
@@ -150,13 +174,18 @@ function tranche(d: Dataset, de: number, a: number): Dataset {
   console.log(
     parPassages
       ? `coupe  : par PASSAGES de la ligne — la seconde moitié de ses visites est la moitié JUGÉE\n`
-      : `coupe  : par dates — regardée ${jj(h1.from)} → ${jj(h1.to)} · JUGÉE ${jj(h2.from)} → ${jj(h2.to)}\n`
+      : INVERSE
+        ? `coupe  : par dates, À L'ENVERS — regardée ${jj(h2.from)} → ${jj(h2.to)} · JUGÉE ${jj(h1.from)} → ${jj(h1.to)}\n`
+        : `coupe  : par dates — regardée ${jj(h1.from)} → ${jj(h1.to)} · JUGÉE ${jj(h2.from)} → ${jj(h2.to)}\n`
   );
 
   const plein = await mesurer(tout, NIVEAU);
   const total = plein.tout;
-  const a = parPassages ? plein.premiere : (await mesurer(h1, NIVEAU)).tout;
-  const b = parPassages ? plein.seconde : (await mesurer(h2, NIVEAU)).tout;
+  /* `a` est la moitié regardée, `b` celle qui juge — INVERSE échange les deux. */
+  const m1 = parPassages ? plein.premiere : (await mesurer(h1, NIVEAU)).tout;
+  const m2 = parPassages ? plein.seconde : (await mesurer(h2, NIVEAU)).tout;
+  const a = INVERSE ? m2 : m1;
+  const b = INVERSE ? m1 : m2;
   console.log("période          │ trades │ gagnants │    total │  $/mois │ drawdown");
   console.log("─────────────────┼────────┼──────────┼──────────┼─────────┼─────────");
   const ligne = (nom: string, x: ReturnType<typeof chiffrer>) =>
@@ -175,7 +204,9 @@ function tranche(d: Dataset, de: number, a: number): Dataset {
     const prix = Number((NIVEAU + k * spec.tickSize).toFixed(8));
     const p = await mesurer(tout, prix);
     const x = p.tout;
-    const y = parPassages ? p.seconde : (await mesurer(h2, prix)).tout;
+    const y = parPassages
+      ? (INVERSE ? p.premiere : p.seconde)
+      : (await mesurer(INVERSE ? h1 : h2, prix)).tout;
     bande.push({ ecart: k, prix, mois: x.mois, moisJuge: y.mois, n: x.n, part: x.n ? (100 * x.gagnants) / x.n : 0 });
     console.log(
       `  ${(k >= 0 ? `+${k}` : `${k}`).padStart(5)} │ ${prix.toFixed(5).padStart(8)} │ ${String(x.n).padStart(6)} │ ${x.mois.toFixed(0).padStart(6)} │ ${y.mois.toFixed(0).padStart(10)} │ ${(x.n ? `${Math.round((100 * x.gagnants) / x.n)}` : "—").padStart(6)} %${k === 0 ? "   ← ton prix" : ""}`
