@@ -28,12 +28,23 @@ export type ProfilSource = {
   /**
    * La distance à une ligne à laquelle l'ordre est posé, en ticks.
    *
-   * Sur une source différée, elle couvre le chemin que le prix a pu faire
-   * depuis le relevé : mesuré sur un an, 4 ticks en médiane et 11 au 90e
-   * centile en dix minutes sur 6E, moins ailleurs — d'où 20, qui couvre 98 à
-   * 99 % des cas. En live il n'y a plus de chemin à couvrir : il reste la
-   * distance à laquelle on veut que l'ordre soit déjà dans le carnet, et
-   * 5 ticks suffisent à être devant la file d'attente.
+   * CE QU'ELLE COUVRE, retard ou pas : le journal ne regarde le prix QU'UNE
+   * FOIS PAR MINUTE. Elle doit donc couvrir ce que le prix franchit entre deux
+   * regards — le retard de la source s'ajoute à cette minute, il ne la
+   * remplace pas. Trop petite, l'ordre est posé après que la ligne a été
+   * touchée, c'est-à-dire jamais, puisque la zone est alors consommée.
+   *
+   * Mesuré le 10.12.2026 avec `scripts/essai-marge.ts`, 6E étant la paire la
+   * plus rapide et donc celle qui décide : en UNE minute, 5 ticks ne couvrent
+   * que 92,4 % des minutes de 6E, 8 ticks 98,4 %, 10 ticks 99,2 % — et ≥ 99,7 %
+   * sur les six autres. D'où 10 en live : c'est le palier qui retrouve la
+   * couverture de 98 à 99 % sur laquelle les 20 ticks de Yahoo avaient été
+   * choisis.
+   *
+   * L'asymétrie penche du même côté : trop grande, la marge ne coûte que des
+   * contrats réservés pour rien et quelques ordres retirés puis reposés ; trop
+   * petite, elle coûte un trade qui n'existe pas. Et rater n'arrive pas au
+   * hasard — ça arrive quand le prix vient vite sur la ligne.
    */
   margeTicks: number;
   /** L'âge maximal, en minutes, d'une cotation sur laquelle on POSE un ordre. */
@@ -53,7 +64,7 @@ export const PROFILS: Record<string, ProfilSource> = {
    * période de grâce reste à cinq minutes pour ne pas crier sur un creux de
    * liquidité en pleine nuit.
    */
-  databento: { nom: "Databento live", live: true, margeTicks: 5, maxMinPourAgir: 1, perimeeMin: 5 },
+  databento: { nom: "Databento live", live: true, margeTicks: 10, maxMinPourAgir: 1, perimeeMin: 5 },
 };
 
 /** Le profil par défaut : celui sur lequel tous les seuils ont été mesurés. */
