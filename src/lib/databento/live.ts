@@ -118,6 +118,21 @@ export type EtatFlux = {
 const etat: EtatFlux = { ouvert: false, dernierMessage: null, prix: 0, erreur: null, reconnexions: 0 };
 export const etatDuFlux = (): EtatFlux => ({ ...etat });
 
+/**
+ * Les décimales qu'il faut pour écrire un milieu de fourchette de cette paire.
+ *
+ * Celles du demi-tick, puisqu'un milieu tombe entre deux ticks : une de plus
+ * que le tick. Comptées comme `fmtPrice` les compte, pour que le prix stocké et
+ * le prix affiché ne puissent pas diverger d'un chiffre.
+ */
+function decimales(symbol: string): number {
+  const demi = (CONTRACTS[symbol]?.tickSize ?? 0) / 2;
+  if (!(demi > 0)) return 5;
+  let d = 0;
+  while (d < 10 && Math.abs(Math.round(demi * 10 ** d) - demi * 10 ** d) > 1e-9) d++;
+  return d;
+}
+
 /** instrument_id → symbole du journal, rempli par les messages de correspondance. */
 const parInstrument = new Map<number, string>();
 
@@ -335,13 +350,15 @@ function connecter(cle: string, attente: number) {
       /*
         Le milieu d'une fourchette d'un tick tombe entre deux ticks, et la
         division flottante y ajoute sa poussière : 1,2948499999999998 au lieu
-        de 1,29485. Arrondi au demi-tick, qui est la grille réelle d'un milieu
-        de fourchette — ça n'enlève aucune information et ça rend le prix
-        stocké lisible tel quel, dans la base comme dans les journaux.
+        de 1,29485.
+
+        Arrondi au nombre de DÉCIMALES du demi-tick, et non au demi-tick
+        lui-même : multiplier puis diviser par 0,000025, qui n'est pas
+        représentable en binaire, rend la poussière qu'on voulait enlever
+        (0,5370750000000001 vu en essai). `toFixed` tranche dans l'écriture
+        décimale, donc il n'en laisse pas.
       */
-      const demi = (CONTRACTS[symbol]?.tickSize ?? 0) / 2;
-      const milieu = (bid + ask) / 2;
-      dernier.set(symbol, demi > 0 ? Math.round(milieu / demi) * demi : milieu);
+      dernier.set(symbol, Number(((bid + ask) / 2).toFixed(decimales(symbol))));
       etat.prix++;
     }
   });
@@ -370,7 +387,15 @@ export function demarrerFluxLive(): boolean {
     return false;
   }
   if (!cle) {
-    console.error("flux live: NEXT_PUBLIC_QUOTE_SOURCE demande le live mais DATABENTO_API_KEY manque");
+    /*
+      Fort, et répété : sans clé il n'y a AUCUN prix, puisque le relevé Yahoo
+      est refusé exprès sur le profil live. Le journal ne posera rien. C'est le
+      bon comportement — mieux vaut s'arrêter que poser sur un prix vieux de dix
+      minutes avec une marge taillée pour l'exactitude — mais ça ne doit pas
+      passer inaperçu dans les journaux d'un déploiement.
+    */
+    console.error("flux live: DATABENTO_API_KEY manque — AUCUN PRIX ne sera relevé, le journal ne posera rien.");
+    console.error("flux live: pose la clé dans les variables, ou reviens à Yahoo avec NEXT_PUBLIC_QUOTE_SOURCE=yahoo.");
     return false;
   }
   connecter(cle, 1000);

@@ -67,15 +67,28 @@ export const PROFILS: Record<string, ProfilSource> = {
   databento: { nom: "Databento live", live: true, margeTicks: 10, maxMinPourAgir: 1, perimeeMin: 5 },
 };
 
-/** Le profil par défaut : celui sur lequel tous les seuils ont été mesurés. */
-export const PROFIL_DEFAUT = "yahoo";
+/**
+ * Le profil du journal : Databento en direct depuis le 10.12.2026.
+ *
+ * Dans le CODE et non dans une variable d'environnement, comme tous les autres
+ * réglages du plan : ce qui décide à quelle distance d'une ligne un ordre réel
+ * est posé doit être dans git, relisible et daté. `NEXT_PUBLIC_QUOTE_SOURCE`
+ * reste la porte de sortie — `yahoo` y revient sans toucher au code.
+ *
+ * CE QUI ARRIVE SI LA CLÉ MANQUE, parce que ça doit être su : le flux ne
+ * démarre pas, et le relevé Yahoo est refusé — donc plus aucun prix. C'est
+ * VOULU. Laisser Yahoo reprendre la main donnerait des prix vieux de dix
+ * minutes lus avec une marge de 10 ticks, c'est-à-dire des ordres posés sur un
+ * prix qui n'existe plus. Sans prix frais, le journal ne pose rien et la page
+ * l'affiche : il s'arrête au lieu de se tromper.
+ */
+export const PROFIL_DEFAUT = "databento";
 
 /**
  * Le profil en service.
  *
- * Une valeur inconnue retombe sur Yahoo plutôt que de lever : un nom mal tapé
- * dans l'environnement ne doit pas empêcher la page de s'afficher, et le
- * profil prudent est celui qui pose les ordres le plus loin des lignes.
+ * Une valeur inconnue retombe sur le profil du journal plutôt que de lever : un
+ * nom mal tapé dans l'environnement ne doit pas empêcher la page de s'afficher.
  */
 export const SOURCE_COTATION: ProfilSource =
   PROFILS[process.env.NEXT_PUBLIC_QUOTE_SOURCE ?? PROFIL_DEFAUT] ?? PROFILS[PROFIL_DEFAUT];
