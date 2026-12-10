@@ -1,5 +1,6 @@
 "use client";
 
+import { useState, type CSSProperties } from "react";
 import { accentColor, lossColor, winColor } from "@/lib/theme";
 import { nombreSaisi, type Compte, type EtatCompte } from "@/lib/propAccounts";
 
@@ -12,10 +13,19 @@ import { nombreSaisi, type Compte, type EtatCompte } from "@/lib/propAccounts";
  * `src/lib/propAccounts.ts`, lu aussi par la tuile du haut du Trading Plan.
  * Ce fichier ne fait que dessiner ce que ce calcul rend.
  *
- * La saisie passe par `window.prompt`, comme le drawdown restant juste
- * au-dessus. Ce n'est pas joli, mais c'est ce que le reste de cette page fait
- * déjà, et un formulaire de plus à maintenir pour cinq champs recopiés d'un
- * tableau de bord n'achèterait rien.
+ * CHAQUE INFO S'ÉDITE SUR PLACE, et c'est son troisième essai. D'abord six
+ * `window.prompt` à la file : impossible de voir ce qu'on vient de taper, de
+ * revenir en arrière, ou de savoir combien il en reste. Puis un formulaire
+ * pour le compte entier : mieux, mais corriger un seul chiffre demandait
+ * d'ouvrir les six champs. Maintenant chaque valeur porte son propre bouton,
+ * parce que ce qu'il fait vraiment, c'est recopier UN chiffre qui a changé.
+ *
+ * Ajouter un compte ne demande donc aucun formulaire : la ligne naît avec des
+ * valeurs par défaut, et il corrige celles qui ne vont pas.
+ *
+ * LE PROFIT EST FACULTATIF, parce que le journal connaît les trades : donner
+ * la date de début suffit. Le champ reste pour corriger, et la correction prime
+ * — le chiffre de la firme est le seul qui décide si le compte est passé.
  */
 
 const ORANGE = accentColor;
@@ -29,45 +39,129 @@ const money = (n: number) => `${n < 0 ? "−" : ""}${Math.abs(Math.round(n)).toL
 /** La date en JJ.MM, comme partout ailleurs dans le journal. */
 const jjmm = (iso: string) => (iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}` : "—");
 
+const bouton = (couleur = ORANGE): CSSProperties => ({
+  fontSize: 11,
+  fontWeight: 700,
+  padding: "2px 8px",
+  border: `1px solid ${couleur}`,
+  background: "transparent",
+  color: couleur,
+  cursor: "pointer",
+});
+
 /**
- * Demande les champs d'un compte, l'un après l'autre, chacun prérempli.
+ * Une valeur qui s'édite là où elle est affichée.
  *
- * Rend `null` si le trader annule le nom — le seul champ sans valeur de repli.
- * Annuler un autre champ garde la valeur d'avant, ce qui permet de n'en
- * corriger qu'un sans retaper les autres.
+ * `texte` est ce qu'on lit, `brut` ce qu'on retrouve dans le champ quand on
+ * l'ouvre — les deux diffèrent dès qu'un nombre est mis en forme. `vide` est
+ * ce que la valeur veut dire quand le champ est laissé vide, et c'est ce qui
+ * rend un champ facultatif : rendre `null` demande au journal de le calculer.
  */
-function demander(base: Compte | null): Compte | null {
-  const nom = window.prompt("Nom du compte (ex. « 50k master ») :", base?.nom ?? "");
-  if (nom === null || nom.trim() === "") return null;
-  const firme = window.prompt("Prop firm (LMI, TopStep, Apex…) :", base?.firme ?? "");
-  const debut = window.prompt("Date de début, AAAA-MM-JJ :", base?.debut ?? new Date().toISOString().slice(0, 10));
-  const objectif = window.prompt("Objectif à atteindre pour passer le compte, en $ :", base ? String(base.objectif) : "3000");
-  const profit = window.prompt("Profit réalisé à ce jour, en $ :", base ? String(base.profit) : "0");
-  const dd = window.prompt("Drawdown restant lu chez la firme, en $ (vide si tu ne l'as pas) :", base?.dd !== null && base?.dd !== undefined ? String(base.dd) : "");
+function Cellule<T>({
+  texte,
+  brut,
+  type = "text",
+  taille = 13,
+  couleur = TXT,
+  gras = false,
+  lire,
+  onSave,
+}: {
+  texte: string;
+  brut: string;
+  type?: "text" | "date" | "number";
+  taille?: number;
+  couleur?: string;
+  gras?: boolean;
+  lire: (v: string) => T;
+  onSave: (v: T) => void;
+}) {
+  const [edit, setEdit] = useState(false);
+  const [v, setV] = useState(brut);
+
+  if (!edit)
+    return (
+      <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+        <span style={{ fontSize: taille, fontWeight: gras ? 700 : 400, color: couleur }}>{texte}</span>
+        <button
+          type="button"
+          aria-label="Modifier"
+          title="Modifier"
+          onClick={() => {
+            setV(brut);
+            setEdit(true);
+          }}
+          style={{ ...bouton("#3A3A3A"), color: DIM, padding: "0 5px", fontSize: 10, lineHeight: 1.6 }}
+        >
+          ✎
+        </button>
+      </span>
+    );
+
+  const valider = () => {
+    onSave(lire(v));
+    setEdit(false);
+  };
+
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+      <input
+        autoFocus
+        type={type === "number" ? "text" : type}
+        inputMode={type === "number" ? "decimal" : undefined}
+        value={v}
+        onChange={(e) => setV(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") valider();
+          if (e.key === "Escape") setEdit(false);
+        }}
+        style={{
+          width: type === "date" ? 128 : type === "number" ? 84 : 120,
+          fontSize: 13,
+          color: TXT,
+          background: "#0A0A0A",
+          border: `1px solid ${ORANGE}`,
+          padding: "2px 5px",
+        }}
+      />
+      <button type="button" onClick={valider} style={{ ...bouton(GAIN), padding: "1px 6px" }}>
+        ✓
+      </button>
+      <button type="button" onClick={() => setEdit(false)} style={{ ...bouton("#3A3A3A"), color: DIM, padding: "1px 6px" }}>
+        ✕
+      </button>
+    </span>
+  );
+}
+
+/**
+ * Un compte neuf, avec de quoi être lisible tout de suite.
+ *
+ * Hors du composant parce que l'horloge et l'identifiant ne sont pas des
+ * valeurs de rendu : les lire pendant un rendu rendrait le composant impur.
+ * Il naît avec un objectif de 3 000 $ — le cas courant d'un 50k — et sans
+ * profit, c'est-à-dire que le journal le calcule.
+ */
+function nouveauCompte(rang: number): Compte {
   return {
-    id: base?.id ?? `${Date.now()}`,
-    nom: nom.trim(),
-    firme: (firme ?? base?.firme ?? "").trim(),
-    debut: debut && /^\d{4}-\d{2}-\d{2}$/.test(debut.trim()) ? debut.trim() : (base?.debut ?? ""),
-    objectif: nombreSaisi(objectif) ?? base?.objectif ?? 0,
-    profit: nombreSaisi(profit) ?? base?.profit ?? 0,
-    dd: dd === null ? (base?.dd ?? null) : nombreSaisi(dd),
+    id: `${Date.now()}`,
+    nom: `Compte ${rang}`,
+    firme: "",
+    debut: new Date().toISOString().slice(0, 10),
+    objectif: 3000,
+    profit: null,
+    dd: null,
   };
 }
 
 export default function PropAccounts({ etats, onChange }: { etats: EtatCompte[]; onChange: (c: Compte[]) => void }) {
   const comptes = etats.map((e) => e.compte);
 
-  const ajouter = () => {
-    const c = demander(null);
-    if (c) onChange([...comptes, c]);
-  };
-  const modifier = (id: string) => {
-    const base = comptes.find((c) => c.id === id);
-    if (!base) return;
-    const c = demander(base);
-    if (c) onChange(comptes.map((x) => (x.id === id ? c : x)));
-  };
+  /** Une seule voie d'écriture : un champ d'un compte, remplacé. */
+  const patch = (id: string, p: Partial<Compte>) => onChange(comptes.map((c) => (c.id === id ? { ...c, ...p } : c)));
+
+  const ajouter = () => onChange([...comptes, nouveauCompte(comptes.length + 1)]);
+
   const retirer = (id: string) => {
     const base = comptes.find((c) => c.id === id);
     if (!base) return;
@@ -75,25 +169,21 @@ export default function PropAccounts({ etats, onChange }: { etats: EtatCompte[];
     onChange(comptes.filter((x) => x.id !== id));
   };
 
-  const bouton = {
-    fontSize: 11,
-    fontWeight: 700,
-    padding: "4px 10px",
-    border: `1px solid ${ORANGE}`,
-    background: "transparent",
-    color: ORANGE,
-    cursor: "pointer",
-  } as const;
+  const boutonAjouter = (
+    <div style={{ padding: "9px 10px" }}>
+      <button type="button" onClick={ajouter} style={{ ...bouton(), padding: "4px 10px" }}>
+        AJOUTER UN COMPTE
+      </button>
+    </div>
+  );
 
   if (!etats.length)
     return (
-      <div style={{ padding: "12px 10px", color: DIM, lineHeight: 1.6 }}>
-        Aucun compte. Ajoute-en un pour suivre où tu en es de l&apos;objectif, et ce qui reste avant la limite.
-        <div style={{ marginTop: 10 }}>
-          <button type="button" onClick={ajouter} style={bouton}>
-            AJOUTER UN COMPTE
-          </button>
+      <div>
+        <div style={{ padding: "12px 10px 0", color: DIM, lineHeight: 1.6 }}>
+          Aucun compte. Ajoute-en un pour suivre où tu en es de l&apos;objectif, et ce qui reste avant la limite.
         </div>
+        {boutonAjouter}
       </div>
     );
 
@@ -106,44 +196,90 @@ export default function PropAccounts({ etats, onChange }: { etats: EtatCompte[];
            doit se lire comme tel. */
         const pct = e.part === null ? null : Math.round(e.part * 100);
         const largeur = e.part === null ? 0 : Math.max(0, Math.min(1, e.part)) * 100;
-        const couleur = e.passe ? GAIN : e.compte.profit < 0 ? LOSS : ORANGE;
+        const couleur = e.passe ? GAIN : e.profit < 0 ? LOSS : ORANGE;
         return (
           <article key={c.id} style={{ padding: "9px 10px", borderBottom: "1px solid #141414" }}>
-            <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
-              <span style={{ color: TXT, fontWeight: 700, fontSize: 13.5 }}>{c.nom}</span>
-              {c.firme && <span style={{ fontSize: 10.5, fontWeight: 700, padding: "1px 6px", background: "#1C1C1C", color: DIM }}>{c.firme.toUpperCase()}</span>}
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <Cellule texte={c.nom} brut={c.nom} taille={13.5} gras lire={(v) => v.trim() || c.nom} onSave={(nom) => patch(c.id, { nom })} />
+              <Cellule
+                texte={c.firme ? c.firme.toUpperCase() : "sans firme"}
+                brut={c.firme}
+                taille={10.5}
+                couleur={c.firme ? DIM : "#5A5A5A"}
+                gras
+                lire={(v) => v.trim()}
+                onSave={(firme) => patch(c.id, { firme })}
+              />
               {e.passe && <span style={{ fontSize: 10.5, fontWeight: 700, padding: "1px 6px", background: GAIN, color: "#000" }}>OBJECTIF ATTEINT</span>}
-              <span style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
-                <button type="button" onClick={() => modifier(c.id)} style={{ ...bouton, padding: "2px 8px" }}>
-                  MODIFIER
-                </button>
-                <button type="button" onClick={() => retirer(c.id)} style={{ ...bouton, padding: "2px 8px", borderColor: "#3A3A3A", color: DIM }}>
-                  ×
-                </button>
-              </span>
+              <button type="button" onClick={() => retirer(c.id)} style={{ ...bouton("#3A3A3A"), color: DIM, marginLeft: "auto" }}>
+                ×
+              </button>
             </div>
 
-            <div style={{ marginTop: 5, display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
-              <span style={{ fontSize: 18, fontWeight: 700, color: couleur }}>
-                {money(c.profit)} / {money(c.objectif)}
-              </span>
+            <div style={{ marginTop: 6, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <Cellule
+                texte={money(e.profit)}
+                brut={c.profit === null ? "" : String(c.profit)}
+                type="number"
+                taille={18}
+                couleur={couleur}
+                gras
+                // Vide veut dire « calcule-le » et non « zéro » : c'est ce qui
+                // rend la saisie du profit facultative.
+                lire={(v) => (v.trim() === "" ? null : nombreSaisi(v))}
+                onSave={(profit) => patch(c.id, { profit })}
+              />
+              <span style={{ fontSize: 18, fontWeight: 700, color: DIM }}>/</span>
+              <Cellule
+                texte={money(c.objectif)}
+                brut={String(c.objectif)}
+                type="number"
+                taille={18}
+                couleur={couleur}
+                gras
+                lire={(v) => nombreSaisi(v) ?? c.objectif}
+                onSave={(objectif) => patch(c.id, { objectif })}
+              />
               {pct !== null && <span style={{ fontSize: 14, fontWeight: 700, color: couleur }}>{pct} %</span>}
-              {c.dd !== null && (
-                <span style={{ fontSize: 11.5, color: DIM }}>
-                  · <span style={{ color: c.dd <= 500 ? LOSS : TXT, fontWeight: 700 }}>{money(c.dd)}</span> de drawdown restant
-                </span>
-              )}
             </div>
 
             {e.part !== null && (
-              <div style={{ marginTop: 5, height: 4, background: "#1C1C1C" }}>
+              <div style={{ marginTop: 6, height: 4, background: "#1C1C1C" }}>
                 <div style={{ width: `${largeur}%`, height: "100%", background: couleur }} />
               </div>
             )}
 
+            <div style={{ marginTop: 7, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", fontSize: 11, color: DIM }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                DD restant
+                <Cellule
+                  texte={c.dd === null ? "—" : money(c.dd)}
+                  brut={c.dd === null ? "" : String(c.dd)}
+                  type="number"
+                  taille={12}
+                  couleur={c.dd !== null && c.dd <= 500 ? LOSS : TXT}
+                  gras
+                  lire={(v) => (v.trim() === "" ? null : nombreSaisi(v))}
+                  onSave={(dd) => patch(c.id, { dd })}
+                />
+              </span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                Depuis le
+                <Cellule
+                  texte={jjmm(c.debut)}
+                  brut={c.debut}
+                  type="date"
+                  taille={12}
+                  couleur={TXT}
+                  gras
+                  lire={(v) => (/^\d{4}-\d{2}-\d{2}$/.test(v.trim()) ? v.trim() : c.debut)}
+                  onSave={(debut) => patch(c.id, { debut })}
+                />
+              </span>
+            </div>
+
             <div style={{ marginTop: 5, fontSize: 11, color: DIM, lineHeight: 1.5 }}>
-              {c.debut ? `Depuis le ${jjmm(c.debut)}` : "Pas de date de début"}
-              {e.jours !== null ? ` · ${e.jours} jour${e.jours > 1 ? "s" : ""} ouvré${e.jours > 1 ? "s" : ""}` : ""}
+              {e.jours !== null ? `${e.jours} jour${e.jours > 1 ? "s" : ""} ouvré${e.jours > 1 ? "s" : ""}` : "Pas de date de début"}
               {e.rythme !== null ? ` · ${money(e.rythme)} par jour` : e.jours !== null ? " · trop tôt pour un rythme" : ""}
               {e.passe
                 ? " · à faire valider chez la firme"
@@ -152,15 +288,12 @@ export default function PropAccounts({ etats, onChange }: { etats: EtatCompte[];
                   : e.reste !== null
                     ? ` · il reste ${money(e.reste)}`
                     : ""}
+              {e.auto ? " · profit additionné depuis le journal" : " · profit saisi à la main"}
             </div>
           </article>
         );
       })}
-      <div style={{ padding: "9px 10px" }}>
-        <button type="button" onClick={ajouter} style={bouton}>
-          AJOUTER UN COMPTE
-        </button>
-      </div>
+      {boutonAjouter}
     </div>
   );
 }

@@ -8,6 +8,7 @@ import { chicagoInstant, sessionDate } from "@/lib/databento/clock";
 import { couleursDesNiveaux, loadPairPlans, pushPrefs } from "@/lib/planData";
 import { ouvertures } from "@/lib/sessionOpen";
 import { zonesTouchees } from "@/lib/zoneTouch";
+import { pnlParJour } from "@/lib/realizedPnl";
 import { dayKey, isNightBerlin } from "@/lib/tradingPlan";
 import TradingPlan, { type DayNews } from "@/components/TradingPlan";
 
@@ -26,7 +27,14 @@ export default async function TradingPlanPage() {
   const session = sessionDate(now);
   const day = dayKey(session);
   const [devices, recent] = await Promise.all([prisma.pushDevice.count(), prisma.pushSent.findMany({ orderBy: { sentAt: "desc" }, take: 5 })]);
-  const [pairs, calendar, prefs, orders, couleurs, ouv, touchees] = await Promise.all([
+  /*
+    Le P&L réalisé par jour, sur deux ans. Il sert aux comptes prop firm : leur
+    profit est la somme des trades depuis leur date de début, pour qu'il n'ait
+    pas à recopier un chiffre que le journal connaît déjà. Deux ans parce qu'un
+    compte peut durer, et que la carte reste légère — une entrée par jour tradé.
+  */
+  const depuis = new Date(now - 730 * 864e5);
+  const [pairs, calendar, prefs, orders, couleurs, ouv, touchees, pnlJours] = await Promise.all([
     loadPairPlans(ownerId),
     getEconomicEvents(),
     pushPrefs(),
@@ -38,6 +46,7 @@ export default async function TradingPlanPage() {
     couleursDesNiveaux(),
     ouvertures(day),
     zonesTouchees(day),
+    pnlParJour(ownerId, depuis),
   ]);
   /**
    * Où est le marché, pour chaque paire : le prix différé, son âge, et la
@@ -68,6 +77,7 @@ export default async function TradingPlanPage() {
     <TradingPlan
       day={day}
       serverNow={now}
+      pnlJours={pnlJours}
       pairs={pairs}
       news={news}
       newsOk={calendar.ok}

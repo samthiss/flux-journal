@@ -207,6 +207,7 @@ const PREF_ROWS: [PrefBool, string, string][] = [
 export default function TradingPlan({
   day,
   serverNow,
+  pnlJours,
   pairs: pairsBrutes,
   news,
   newsOk,
@@ -223,6 +224,13 @@ export default function TradingPlan({
   /** The Chicago session date, YYYY-MM-DD. */
   day: string;
   serverNow: number;
+  /**
+   * Le P&L réalisé du journal, par jour (`YYYY-MM-DD` → dollars).
+   *
+   * Sert au profit des comptes prop firm : leur date de début suffit, le profit
+   * est la somme des trades depuis. Un jour sans trade n'y est pas.
+   */
+  pnlJours: Record<string, number>;
   pairs: PairPlan[];
   news: DayNews[];
   newsOk: boolean;
@@ -1102,7 +1110,7 @@ export default function TradingPlan({
   */
   const [comptesRaw, setComptes] = useLocal(CLE_COMPTES);
   const comptes = lireComptes(comptesRaw);
-  const etats = comptes.map((c) => etatCompte(c, day));
+  const etats = comptes.map((c) => etatCompte(c, day, pnlJours));
 
   const alerts: { text: string; red: boolean }[] = [];
   if (dayOver) alerts.push({ text: `JOURNÉE FINIE : ${money(dayPnl)} (limite ${DAY_LIMIT} $). Ferme tout et retire tes ordres, plus aucun trade aujourd'hui.`, red: true });

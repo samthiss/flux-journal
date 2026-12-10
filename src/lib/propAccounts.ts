@@ -45,14 +45,27 @@ export type Compte = {
   debut: string;
   /** Le profit à atteindre pour passer le compte, en dollars. */
   objectif: number;
-  /** Le profit réalisé à ce jour, en dollars. Négatif est permis. */
-  profit: number;
+  /**
+   * Le profit réalisé, saisi à la main, en dollars. Négatif est permis.
+   *
+   * `null` est le cas NORMAL : le journal connaît chaque trade, donc donner la
+   * date de début suffit à calculer le profit, et le redemander serait
+   * demander deux fois la même chose. Une valeur ici est une CORRECTION, et
+   * elle prime — le chiffre de la firme est le seul qui décide si le compte
+   * est passé, et il diffère du journal dès qu'un trade manque, qu'un frais
+   * n'est pas compté ou qu'un slave copie dans une autre taille.
+   */
+  profit: number | null;
   /** Le drawdown restant lu chez la firme, en dollars. `null` si non saisi. */
   dd: number | null;
 };
 
 export type EtatCompte = {
   compte: Compte;
+  /** Le profit retenu : celui saisi s'il y en a un, sinon celui du journal. */
+  profit: number;
+  /** Le profit vient du journal et non d'une saisie. */
+  auto: boolean;
   /** Part de l'objectif atteinte, 0 à 1 et au-delà. `null` sans objectif. */
   part: number | null;
   /** Ce qu'il reste à gagner. Négatif ou nul quand l'objectif est atteint. */
@@ -102,7 +115,7 @@ export function lireComptes(brut: string | null): Compte[] {
       firme: typeof o.firme === "string" ? o.firme.trim() : "",
       debut: typeof o.debut === "string" && /^\d{4}-\d{2}-\d{2}$/.test(o.debut) ? o.debut : "",
       objectif: typeof o.objectif === "number" && Number.isFinite(o.objectif) ? o.objectif : 0,
-      profit: typeof o.profit === "number" && Number.isFinite(o.profit) ? o.profit : 0,
+      profit: typeof o.profit === "number" && Number.isFinite(o.profit) ? o.profit : null,
       dd: typeof o.dd === "number" && Number.isFinite(o.dd) ? o.dd : null,
     });
   }
@@ -132,14 +145,35 @@ export function joursOuvres(debut: string, jour: string): number | null {
   return n;
 }
 
-/** Tout ce qu'une vue a besoin de savoir d'un compte, calculé une seule fois. */
-export function etatCompte(compte: Compte, jour: string): EtatCompte {
-  const part = compte.objectif > 0 ? compte.profit / compte.objectif : null;
-  const reste = compte.objectif > 0 ? compte.objectif - compte.profit : null;
+/**
+ * Le profit du journal entre la date de début du compte et aujourd'hui.
+ *
+ * Bornes incluses, et les jours sans trade valent zéro plutôt que de manquer.
+ * Rend `null` sans date de début : il n'y a alors pas de période à sommer.
+ */
+export function profitDuJournal(debut: string, jour: string, parJour: Record<string, number>): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(debut) || !/^\d{4}-\d{2}-\d{2}$/.test(jour)) return null;
+  let n = 0;
+  for (const [k, v] of Object.entries(parJour)) if (k >= debut && k <= jour) n += v;
+  return n;
+}
+
+/**
+ * Tout ce qu'une vue a besoin de savoir d'un compte, calculé une seule fois.
+ *
+ * `parJour` est le P&L réalisé du journal, par jour (`src/lib/realizedPnl.ts`).
+ * Il sert quand le profit n'a pas été saisi, ce qui est le cas normal.
+ */
+export function etatCompte(compte: Compte, jour: string, parJour: Record<string, number> = {}): EtatCompte {
+  const duJournal = compte.debut ? profitDuJournal(compte.debut, jour, parJour) : null;
+  const auto = compte.profit === null;
+  const profit = compte.profit ?? duJournal ?? 0;
+  const part = compte.objectif > 0 ? profit / compte.objectif : null;
+  const reste = compte.objectif > 0 ? compte.objectif - profit : null;
   const jours = compte.debut ? joursOuvres(compte.debut, jour) : null;
-  const rythme = jours !== null && jours >= JOURS_MIN_RYTHME ? compte.profit / jours : null;
+  const rythme = jours !== null && jours >= JOURS_MIN_RYTHME ? profit / jours : null;
   const joursRestants = rythme !== null && rythme > 0 && reste !== null && reste > 0 ? Math.ceil(reste / rythme) : null;
-  return { compte, part, reste, jours, rythme, joursRestants, passe: compte.objectif > 0 && compte.profit >= compte.objectif };
+  return { compte, profit, auto, part, reste, jours, rythme, joursRestants, passe: compte.objectif > 0 && profit >= compte.objectif };
 }
 
 /**
@@ -161,7 +195,7 @@ export function resumeComptes(etats: EtatCompte[]): {
   dd: { valeur: number; nom: string } | null;
   joursRestants: number | null;
 } {
-  const profit = etats.reduce((a, e) => a + e.compte.profit, 0);
+  const profit = etats.reduce((a, e) => a + e.profit, 0);
   const objectif = etats.reduce((a, e) => a + e.compte.objectif, 0);
   const avecDd = etats.filter((e) => e.compte.dd !== null);
   const pire = avecDd.length ? avecDd.reduce((a, e) => (e.compte.dd! < a.compte.dd! ? e : a)) : null;
