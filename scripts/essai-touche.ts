@@ -71,6 +71,21 @@ const HEURES = Number(process.env.HEURES ?? 4);
  * les rangs se comparent entre eux.
  */
 const BANDE = Number(process.env.BANDE ?? 10);
+/**
+ * Ne compter que les touches qui tombent dans les horaires d'ordres du plan.
+ *
+ * POURQUOI C'EST LA QUESTION QUI RÉCONCILIE LES DEUX TESTS. Le 10.12.2026,
+ * 1,097 ressortait à 67,6 % de rebonds sur 71 touches tranchées — plus forte
+ * que les meilleures lignes du plan — alors que les 24 trades que les règles en
+ * tiraient ne faisaient que 50 % de gagnants pour +4 $/mois. Les règles ne
+ * retiennent qu'un quart des touches : si la structure n'existe que la nuit ou
+ * pendant les heures écartées, elle est vraie et inutilisable.
+ *
+ * Les horaires sont ceux du plan : 2h-14h UTC, moins les heures écartées de la
+ * paire. Le blackout des news n'est PAS appliqué ici — il dépend du calendrier
+ * et il retirerait des touches sans rien dire sur la structure.
+ */
+const HORAIRES = process.env.HORAIRES === "1";
 
 if (!(NIVEAU > 0)) {
   console.error(`Il faut un niveau.\n\n  NIVEAU=1.1005 npx tsx scripts/essai-touche.ts\n\nOptions : SYMBOL, SRC, DEPUIS, JUSQUA, TOLERANCE (2 tk), REARM (30 tk), HEURES (4).`);
@@ -109,7 +124,7 @@ type Resultat = {
  * en résistance. C'est la même règle que le plan, qui achète sous une ligne
  * approchée par le bas et vend au-dessus d'une ligne approchée par le haut.
  */
-function toucher(d: Dataset, prix: number, tick: number, sl: number, tp1: number): Resultat {
+function toucher(d: Dataset, prix: number, tick: number, sl: number, tp1: number, heuresOk?: (t: number) => boolean): Resultat {
   const fenetre = HEURES * 36e5;
   const r: Resultat = { n: 0, rebonds: 0, casses: 0, rien: 0, mfe: 0, mae: 0 };
   /** Faux tant que le prix ne s'est pas assez éloigné depuis la dernière touche. */
@@ -133,6 +148,15 @@ function toucher(d: Dataset, prix: number, tick: number, sl: number, tp1: number
       quel côté le prix la teste, et deviner ajouterait du bruit du côté le
       plus fréquent.
     */
+    /*
+      L'heure de la touche, avant d'en faire une observation. Le réarmement est
+      quand même consommé : une touche hors horaires est un vrai passage du
+      prix, et la suivante ne doit pas compter comme un nouvel événement.
+    */
+    if (heuresOk && !heuresOk(d.t[i])) {
+      arme = false;
+      continue;
+    }
     const avant = d.c[i - 1];
     if (Math.abs(avant - prix) < tick / 2) continue;
     /** +1 : le prix descend sur la ligne, elle est testée en support. */
@@ -194,7 +218,20 @@ function toucher(d: Dataset, prix: number, tick: number, sl: number, tp1: number
   console.log(`${jj(d.from)} → ${jj(d.to)} · rebond = ${tp1} ticks avant ${sl} de cassure · fenêtre ${HEURES} h`);
   console.log(`touche comptée à ${TOLERANCE} ticks, réarmée à ${REARM}\n`);
 
-  const vrai = toucher(d, NIVEAU, spec.tickSize, sl, tp1);
+  /*
+    Les horaires d'ordres du plan, si on les demande : 2h-14h UTC moins les
+    heures écartées de la paire. Chicago est à UTC−6, et le moteur compte comme
+    ça partout dans le dépôt.
+  */
+  const ecartees = new Set(pair.excludeHours);
+  const heuresOk = HORAIRES
+    ? (t: number) => {
+        const h = new Date(t).getUTCHours();
+        return h >= 2 && h <= 14 && !ecartees.has(h);
+      }
+    : undefined;
+  if (HORAIRES) console.log(`horaires du plan appliqués : 2h-14h UTC, heures écartées ${pair.excludeHours.length ? pair.excludeHours.join(", ") : "aucune"}\n`);
+  const vrai = toucher(d, NIVEAU, spec.tickSize, sl, tp1, heuresOk);
 
   /*
     Les prix de CONTRÔLE : le même calcul là où il n'y a pas de ligne. Décalés
@@ -208,7 +245,7 @@ function toucher(d: Dataset, prix: number, tick: number, sl: number, tp1: number
     const prix = NIVEAU + e * spec.tickSize;
     const colle = pair.levels.some((l) => Math.abs(l - prix) / spec.tickSize < 20);
     if (colle) continue;
-    const r = toucher(d, prix, spec.tickSize, sl, tp1);
+    const r = toucher(d, prix, spec.tickSize, sl, tp1, heuresOk);
     if (r.n >= 10) controles.push({ ecart: e, prix, r });
   }
 
@@ -239,7 +276,7 @@ function toucher(d: Dataset, prix: number, tick: number, sl: number, tp1: number
   const positions: { ecart: number; prix: number; r: Resultat; t: number; battus: number; z: number }[] = [];
   for (let k = -BANDE; k <= BANDE; k++) {
     const prix = Number((NIVEAU + k * spec.tickSize).toFixed(8));
-    const r = k === 0 ? vrai : toucher(d, prix, spec.tickSize, sl, tp1);
+    const r = k === 0 ? vrai : toucher(d, prix, spec.tickSize, sl, tp1, heuresOk);
     const t = taux(r);
     positions.push({ ecart: k, prix, r, t, ...situer(t) });
   }
