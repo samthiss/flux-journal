@@ -184,7 +184,16 @@ const PAIRS: Record<string, { source: string; levels: number[]; excludeHours: nu
   // them were the book's — eight ticks from 1229.50, it robs its neighbour —
   // and moving 1229.50 itself cost drawdown in every variant (450 → 750
   // or 1013).
-  ZS: { source: "GLBX-20261113-JL6JCCMRCH.zip", levels: [1154.25, 1199, 1229.5, 1238.75, 1294.75, 1329.75], excludeHours: [2, 3, 4, 5, 6, 7], tp1s: GRAIN_TP1, pick: { sl: 12, tp1: 10, tp2: 45 }, offset: -7 },
+  //
+  // 1238.75 MOVED UP FOUR TICKS TO 1239.75 on 10.12.2026, on the trader's
+  // chart reading, and the measurement does NOT decide it: −28 $/month over
+  // the plan year (548 → 520), +1154 $/month over the three weeks that
+  // followed. Both rest on a handful of passes — three in the year, two in
+  // the three weeks — which is exactly the case already established as not
+  // judgeable per level. What the numbers do say: on the two stops of
+  // 24 and 25.11 the move turns −949 $ into −162 $, because the entry rises
+  // with the zone and the short fills four ticks higher.
+  ZS: { source: "GLBX-20261113-JL6JCCMRCH.zip", levels: [1154.25, 1199, 1229.5, 1239.75, 1294.75, 1329.75], excludeHours: [2, 3, 4, 5, 6, 7], tp1s: GRAIN_TP1, pick: { sl: 12, tp1: 10, tp2: 45 }, offset: -7 },
   // TP1 5, TP2 80, and the runner's stop PARKED at the entry (09.12.2026).
   //
   // The 40-tick TP1 it replaces was never a target: 0 of 39 trades reached

@@ -98,7 +98,7 @@ vérifier ce qui précède, ou ce que les fenêtres d'ordres imposent déjà.
 | 6N | **0,54915** · **0,55355** · 0,55965 · 0,56495 · 0,5700 · 0,57165 · 0,57795 · 0,5930 · 0,59885 | 25 | 20 | 130 | 3h–7h, 9h–14h | 250 $ |
 | 6C | **0,70165** · 0,7078 · 0,70965 · 0,71235 · 0,71705 · 0,7196 · 0,7269 · 0,72975 | 25 | 20 | 55 | 2h–14h | 250 $ |
 | ZN | 104'065 · 104'245 · 105'275 · 106'15 · 107'14 · 108'01 · 108'265 · 109'315 · 111'14 · 112'025 | 12 | 5 | 30 | 2h–14h | 375 $ |
-| ZS | 1154,25 · 1199,00 · 1229,50 · **1238,75** · 1294,75 · 1329,75 | 12 | 10 | 45 | 8h–14h seulement | 300 $ |
+| ZS | 1154,25 · 1199,00 · 1229,50 · **1239,75** · 1294,75 · 1329,75 | 12 | 10 | 45 | 8h–14h seulement | 300 $ |
 | ZW | 505,25 · 575,00 · 606,50 · 634,50 · 680,25 · 710,50 | 15 | **5** | **80** | 2h–8h, 9h–14h | 375 $ |
 
 Niveaux revus le 20.11.2026 comme des zones de 20 ticks : chaque ligne est posée au milieu des ticks qui gagnent, pour qu'une ligne placée 1 ou 2 ticks à côté marche encore (voir le journal du 20.11). ZS 1329,75 est nouveau et a encore trop peu de trades pour être jugé. 6E, 6N et ZN alignés sur le graphique du trader le 21.11 (ZN : 5 zones ajoutées, 1 à 3 trades chacune pour l'instant ; 109'315 et 108'01 ne marchent qu'au tick près). 6N 0,55355 et 0,54915 ajoutées le 02.12.2026 : aucun trade sur l'année testée, le carnet est inchangé (voir §5).
@@ -390,6 +390,7 @@ On ne refait pas ces tests sans raison nouvelle.
   dernières semaines des données, qui s'arrêtent au 13.11. Le dossier de la
   ligne tient en un mois ; c'est son drawdown nul, pas son historique, qui la
   fait garder.
+- **ZS 1238,75 montée à 1239,75 le 10.12** (+4 ticks, sur la lecture du graphique du trader ; `scripts/essai-depuis.ts` pour la fenêtre récente). **La mesure ne décide PAS** : −28 $/mois sur l'année du plan (548 → 520 à 3 lots), +1154 $/mois sur les trois semaines qui ont suivi, et les deux reposent sur une poignée de passages — 3 sur l'année, 2 sur les trois semaines. C'est le cas déjà établi comme non jugeable par niveau. Ce que les chiffres disent quand même : sur les **deux stops consécutifs du 24 et du 25.11, la même zone vendue deux fois**, le déplacement fait passer la perte de **−949 $ à −162 $** — l'entrée monte avec la zone (offset de −7 ticks), donc le short est rempli 4 ticks plus haut. Effet sur le carnet : 4 680 → 4 655 $/mois, drawdown EOD inchangé à 1 029 $.
 - **ZS 1238,75, ajoutée le 01.12** : +62 $/mois sur le carnet, 3 trades
   (22.07, 21.10, 30.10), et **pas un dollar de drawdown en plus** — 450 $
   avant comme après. Elle est à 37 ticks de 1229,50, donc au-delà du
