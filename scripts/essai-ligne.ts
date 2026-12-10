@@ -85,12 +85,34 @@ function tranche(d: Dataset, de: number, a: number): Dataset {
     ...(niveau ? {} : {}),
   });
 
-  /** Ce qu'une position de la ligne donne sur un jeu de barres. */
-  const mesurer = async (d: Dataset, niveau: number) => {
-    const r = await analyse(SYMBOL, d, [niveau], spec.tickSize, spec.tickValue, grille(niveau), settings, () => {}, { events, currencies: dev });
-    const tr = r.top[0]?.trades ?? [];
+  /**
+   * Ce qu'une position de la ligne donne, éventuellement sur une moitié de ses
+   * PASSAGES plutôt que sur une moitié du calendrier.
+   *
+   * POURQUOI CETTE SECONDE COUPE EXISTE. Couper par dates ne marche que si le
+   * prix revient sur la ligne après la coupe. Pour une ligne basse tracée sur
+   * 2023-2024, le prix est remonté et n'y est jamais retourné : la moitié
+   * « jugée » est VIDE, et un script qui rend alors « 0 trade, 0 $ » laisse
+   * croire à un résultat là où il n'y a pas de mesure.
+   *
+   * Couper par passages juge la ligne sur la seconde moitié de ses propres
+   * visites. C'est plus faible qu'un vrai hors échantillon — le trader a vu
+   * toutes ces visites en traçant — mais ça répond à une question réelle : la
+   * ligne se tient-elle d'une occurrence à l'autre, ou tout vient-il d'une
+   * poignée de passages ?
+   */
+  /** Les chiffres d'une liste de trades. `moitie` ne sert qu'au comptage des mois. */
+  const chiffrer = (tr: number[][], d: Dataset, moitie: "tout" | "premiere" | "seconde") => {
     const net = tr.reduce((s, x) => s + (x[1] * spec.tickValue * lots - frais), 0);
-    const ans = (d.to - d.from) / (365 * 864e5);
+    /*
+      Les mois comptés sur la durée que les trades COUVRENT, et non sur celle
+      du fichier, dès qu'on prend une moitié des passages : rapporter six mois
+      de trades à trois ans de calendrier diviserait le résultat par six sans
+      que rien ne le dise.
+    */
+    const de = moitie === "tout" ? d.from : (tr.length ? tr[0][0] * 60000 : d.from);
+    const a2 = moitie === "tout" ? d.to : (tr.length ? tr[tr.length - 1][2] * 60000 : d.to);
+    const ans = Math.max(1 / 12, (a2 - de) / (365 * 864e5));
     const dd = trailingDrawdown(
       tr.map((x) => ({ start: x[0], end: x[2], final: x[1] * spec.tickValue * lots - frais, mfe: x[3] * spec.tickValue * lots, mae: x[4] * spec.tickValue * lots, give: x[5] * spec.tickValue * lots })),
       2000,
@@ -99,21 +121,45 @@ function tranche(d: Dataset, de: number, a: number): Dataset {
     return { n: tr.length, gagnants: tr.filter((x) => x[1] > 0).length, net, mois: net / (12 * ans), dd };
   };
 
-  const coupeMs = COUPE ? Date.parse(`${COUPE}T00:00:00Z`) : tout.from + (tout.to - tout.from) / 2;
+  /**
+   * Une simulation, et les trois lectures qu'on en tire.
+   *
+   * UNE SEULE simulation pour les trois : en mode passages, la moitié jugée se
+   * découpe dans la même liste de trades. Les relancer séparément doublerait un
+   * calcul qui porte sur un million de barres, pour le même résultat.
+   */
+  const mesurer = async (d: Dataset, niveau: number) => {
+    const r = await analyse(SYMBOL, d, [niveau], spec.tickSize, spec.tickValue, grille(niveau), settings, () => {}, { events, currencies: dev });
+    const ordre = [...(r.top[0]?.trades ?? [])].sort((x, y) => x[0] - y[0]);
+    const m = Math.floor(ordre.length / 2);
+    return {
+      tout: chiffrer(ordre, d, "tout"),
+      premiere: chiffrer(ordre.slice(0, m), d, "premiere"),
+      seconde: chiffrer(ordre.slice(m), d, "seconde"),
+    };
+  };
+
+  const parPassages = COUPE === "passages";
+  const coupeMs = parPassages || !COUPE ? tout.from + (tout.to - tout.from) / 2 : Date.parse(`${COUPE}T00:00:00Z`);
   const h1 = tranche(tout, tout.from, coupeMs - 1);
   const h2 = tranche(tout, coupeMs, tout.to);
   const jj = (t: number) => new Date(t).toISOString().slice(0, 10);
 
   console.log(`\n=== ${SYMBOL} · ligne ${NIVEAU} · réglage du plan (SL ${pair.pick.sl} / TP1 ${pair.pick.tp1}${pair.pick.tp2 ? ` / TP2 ${pair.pick.tp2}` : ""}) · ${lots} lots ===`);
   console.log(`barres : ${jj(tout.from)} → ${jj(tout.to)}`);
-  console.log(`coupe  : regardée ${jj(h1.from)} → ${jj(h1.to)} · JUGÉE ${jj(h2.from)} → ${jj(h2.to)}\n`);
+  console.log(
+    parPassages
+      ? `coupe  : par PASSAGES de la ligne — la seconde moitié de ses visites est la moitié JUGÉE\n`
+      : `coupe  : par dates — regardée ${jj(h1.from)} → ${jj(h1.to)} · JUGÉE ${jj(h2.from)} → ${jj(h2.to)}\n`
+  );
 
-  const total = await mesurer(tout, NIVEAU);
-  const a = await mesurer(h1, NIVEAU);
-  const b = await mesurer(h2, NIVEAU);
+  const plein = await mesurer(tout, NIVEAU);
+  const total = plein.tout;
+  const a = parPassages ? plein.premiere : (await mesurer(h1, NIVEAU)).tout;
+  const b = parPassages ? plein.seconde : (await mesurer(h2, NIVEAU)).tout;
   console.log("période          │ trades │ gagnants │    total │  $/mois │ drawdown");
   console.log("─────────────────┼────────┼──────────┼──────────┼─────────┼─────────");
-  const ligne = (nom: string, x: Awaited<ReturnType<typeof mesurer>>) =>
+  const ligne = (nom: string, x: ReturnType<typeof chiffrer>) =>
     console.log(
       `${nom.padEnd(16)} │ ${String(x.n).padStart(6)} │ ${(x.n ? `${Math.round((100 * x.gagnants) / x.n)}` : "—").padStart(7)} % │ ${x.net.toFixed(0).padStart(7)} $ │ ${x.mois.toFixed(0).padStart(6)} │ ${x.dd.toFixed(0).padStart(6)} $`
     );
@@ -127,8 +173,9 @@ function tranche(d: Dataset, de: number, a: number): Dataset {
   const bande: { ecart: number; prix: number; mois: number; moisJuge: number; n: number; part: number }[] = [];
   for (let k = -BANDE; k <= BANDE; k++) {
     const prix = Number((NIVEAU + k * spec.tickSize).toFixed(8));
-    const x = await mesurer(tout, prix);
-    const y = await mesurer(h2, prix);
+    const p = await mesurer(tout, prix);
+    const x = p.tout;
+    const y = parPassages ? p.seconde : (await mesurer(h2, prix)).tout;
     bande.push({ ecart: k, prix, mois: x.mois, moisJuge: y.mois, n: x.n, part: x.n ? (100 * x.gagnants) / x.n : 0 });
     console.log(
       `  ${(k >= 0 ? `+${k}` : `${k}`).padStart(5)} │ ${prix.toFixed(5).padStart(8)} │ ${String(x.n).padStart(6)} │ ${x.mois.toFixed(0).padStart(6)} │ ${y.mois.toFixed(0).padStart(10)} │ ${(x.n ? `${Math.round((100 * x.gagnants) / x.n)}` : "—").padStart(6)} %${k === 0 ? "   ← ton prix" : ""}`
