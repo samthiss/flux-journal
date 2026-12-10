@@ -94,7 +94,14 @@ const GRAIN_TP1 = [5, 10, 15, 20, 30, 40];
 // year — noise on two trades, kept because the trader drew it there and the
 // neighbourhood says nothing against it. The four ticks below the old line,
 // 107'065 to 107'08, are the one place not to put it: −378 there.
-const PAIRS: Record<string, { source: string; levels: number[]; excludeHours: number[]; tp1s: number[]; pick?: { sl: number; tp1: number; tp2?: number }; offset?: number }> = {
+/**
+ * `pick.trail` is where the runner's stop sits behind the best price, in
+ * ticks. Left out, it is the TP1 itself, which is what every pair but ZW
+ * does. Set WIDER than the TP2, it never lifts: the stop goes to the entry
+ * when TP1 fills and STAYS there, which is the rule ZW measured best on
+ * (09.12.2026) — the trail cost 53 $/month there for nothing.
+ */
+const PAIRS: Record<string, { source: string; levels: number[]; excludeHours: number[]; tp1s: number[]; pick?: { sl: number; tp1: number; tp2?: number; trail?: number }; offset?: number }> = {
   // Set by the trader: 6B only in London's session, 2h–8h — after it, the
   // American session runs the pound through its levels and only 5-tick
   // targets held. On the morning alone a 25-tick stop and a TP1 of 20 make
@@ -178,9 +185,24 @@ const PAIRS: Record<string, { source: string; levels: number[]; excludeHours: nu
   // and moving 1229.50 itself cost drawdown in every variant (450 → 750
   // or 1013).
   ZS: { source: "GLBX-20261113-JL6JCCMRCH.zip", levels: [1154.25, 1199, 1229.5, 1238.75, 1294.75, 1329.75], excludeHours: [2, 3, 4, 5, 6, 7], tp1s: GRAIN_TP1, pick: { sl: 12, tp1: 10, tp2: 45 }, offset: -7 },
-  // Set by the trader: TP1 at 5 with a 15-tick stop, the runner trailed at
-  // 5 — wins five trades in six, where 40 relied on a handful of runs a year.
-  ZW: { source: "GLBX-20261113-P985XH3AXW.zip", levels: [505.25, 575, 606.5, 634.5, 680.25, 710.5], excludeHours: [8], tp1s: GRAIN_TP1, pick: { sl: 15, tp1: 40 } },
+  // TP1 5, TP2 80, and the runner's stop PARKED at the entry (09.12.2026).
+  //
+  // The 40-tick TP1 it replaces was never a target: 0 of 39 trades reached
+  // it, 28 of 39 came out on the four-hour clock, and the pair carried the
+  // book's worst drawdown, 1436 of a 2000 account. What fixed that was
+  // bringing the stop to the entry: 23 of 39 trades then end at zero, 12 of
+  // them former losses at −391 against 11 winners cut, so the money barely
+  // moves while the drawdown falls to 466–532.
+  //
+  // Measured against it and rejected: trailing the runner instead of parking
+  // the stop (−53 $/month, and it cuts the long runs the pair lives on), a
+  // TP2 under 60 (−63 at 40, −171 at 20), locking a small gain instead of the
+  // entry (+2 or +4 ticks, −60 to −120), a tighter stop (8 to 12, the
+  // drawdown barely moves), and a single lot (half the money for more
+  // drawdown). The same parked stop on the six other pairs is worth −40 a
+  // month on the book: their trail already sits at the entry, since it starts
+  // one TP1 behind the best price.
+  ZW: { source: "GLBX-20261113-P985XH3AXW.zip", levels: [505.25, 575, 606.5, 634.5, 680.25, 710.5], excludeHours: [8], tp1s: GRAIN_TP1, pick: { sl: 15, tp1: 5, tp2: 80, trail: 80 } },
 };
 
 /** The prop firm's account, MEDIUM: 2,000 trailed at the session's close, five contracts; 500 a day, the trader's own limit (the firm's is 1,000). */
@@ -308,11 +330,21 @@ const ALTERNATIVES = 3;
     // PICK=12:10:60 runs the pair on that stop, TP1 and TP2 instead of the
     // trader's own, so a single setting can be moved and the rest held still.
     const [ps, pt1, pt2] = (process.env.PICK ?? "").split(":").map(Number);
-    const pick = ps > 0 && pt1 > 0 ? { sl: ps, tp1: pt1, tp2: pt2 || undefined } : pair.pick;
+    const pick: { sl: number; tp1: number; tp2?: number; trail?: number } | undefined =
+      ps > 0 && pt1 > 0 ? { sl: ps, tp1: pt1, tp2: pt2 || undefined } : pair.pick;
     if (pick) {
       // The trader's own setting comes first and is the one the report reads;
       // the search's best three follow, to compare or pick another.
-      const mine = await analyse(symbol, d, pair.levels, spec.tickSize, spec.tickValue, { ...grid, sls: [pick.sl], tp1s: [pick.tp1], tp2s: pick.tp2 ? [pick.tp2] : [] }, settings, () => {}, { events, currencies });
+      //
+      // `trail` is expressed as a multiple of the TP1 because that is the one
+      // knob the grid has for the runner's stop. The acts/dists branch would
+      // say it more plainly, but it drops the TP2 — and a parked stop with no
+      // second target is a different rule from the one measured.
+      const mine = await analyse(
+        symbol, d, pair.levels, spec.tickSize, spec.tickValue,
+        { ...grid, sls: [pick.sl], tp1s: [pick.tp1], tp2s: pick.tp2 ? [pick.tp2] : [], ...(pick.trail ? { trailFromTp1: pick.trail / pick.tp1 } : {}) },
+        settings, () => {}, { events, currencies }
+      );
       // `unconstrained` has to come from the search, not from this one-config
       // run. The per-pair drawdown cap drops every configuration above it,
       // but a run holding a single configuration finds none left and falls
