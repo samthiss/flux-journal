@@ -9,7 +9,17 @@
  * Le cache est un `.bin` dans le dossier temporaire : les fichiers d'origine
  * font des centaines de mégaoctets et se reparsent en minutes, le cache en
  * millisecondes. Il se reconstruit tout seul s'il manque.
+ *
+ * LE CACHE PORTE SUR LE SYMBOLE **ET SA SOURCE**, et il a fallu se faire
+ * prendre pour le comprendre. Il ne portait que sur le symbole : le
+ * 10.12.2026, après avoir téléchargé trois mois de ZS pour un essai récent,
+ * une mesure demandant l'année du plan a reçu les trois mois — sans erreur,
+ * sans avertissement, avec des chiffres parfaitement crédibles sur la mauvaise
+ * période. C'est le défaut le plus coûteux qu'un cache puisse avoir, et aucune
+ * discipline d'appel n'en protège : la source demandée doit décider du fichier
+ * rendu.
  */
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { homedir, tmpdir } from "node:os";
@@ -19,9 +29,20 @@ import { parseDatabentoCsv, mergeDatasets, type Dataset } from "@/lib/databento/
 export const DOWNLOADS = path.join(homedir(), "Downloads");
 export const CACHE = path.join(tmpdir(), "flux-databento");
 
+/**
+ * Le fichier de cache d'un couple symbole/source.
+ *
+ * Le nom de la source est haché parce qu'il contient des barres obliques et
+ * des points — un chemin, pas un nom de fichier. Les huit premiers caractères
+ * suffisent : il n'y a qu'une poignée de sources par symbole, et une collision
+ * demanderait de les choisir exprès.
+ */
+export const cheminCache = (symbol: string, source: string) =>
+  path.join(CACHE, `${symbol}-${createHash("sha256").update(source).digest("hex").slice(0, 8)}.bin`);
+
 export function bars(symbol: string, source: string): Dataset {
   mkdirSync(CACHE, { recursive: true });
-  const cached = path.join(CACHE, `${symbol}.bin`);
+  const cached = cheminCache(symbol, source);
   if (existsSync(cached)) {
     const a = new Float64Array(readFileSync(cached).buffer.slice(0));
     const n = a[0];

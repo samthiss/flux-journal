@@ -29,7 +29,7 @@ import { createWriteStream, existsSync, mkdirSync, rmSync, statSync } from "node
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import path from "node:path";
-import { CACHE, DOWNLOADS } from "@/lib/databento/load";
+import { cheminCache, DOWNLOADS } from "@/lib/databento/load";
 
 if (existsSync(".env")) process.loadEnvFile(".env");
 
@@ -126,15 +126,15 @@ const demander = async (quoi: string, extra: Record<string, string> = {}) => {
   console.log(`écrit : ${taille(statSync(fichier).size)}`);
 
   /*
-    Le cache de `bars()` porte sur le SYMBOLE, pas sur la source : il faut
-    l'effacer, sinon le prochain essai relira l'ancienne plage de dates en
-    silence. C'est le défaut le plus coûteux possible ici — des chiffres
-    crédibles calculés sur les mauvaises données.
+    Le cache d'un téléchargement qu'on remplace. Il n'y a plus rien à craindre
+    d'un cache resté d'une AUTRE source — `bars()` indexe désormais par
+    symbole ET source (voir load.ts, et la mésaventure du 10.12.2026 qui l'a
+    imposé) — mais retélécharger la même plage doit bien relire le fichier neuf.
   */
-  const vieux = path.join(CACHE, `${SYMBOL}.bin`);
+  const vieux = cheminCache(SYMBOL, dossier);
   if (existsSync(vieux)) {
     rmSync(vieux);
-    console.log(`cache effacé : ${vieux}`);
+    console.log(`cache de cette source effacé : ${vieux}`);
   }
 
   console.log(`\nÀ FAIRE pour s'en servir : pointer la paire sur ce dossier.
