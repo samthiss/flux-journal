@@ -36,6 +36,7 @@ import {
 import { TEINTES, NOMS, couleurDuNiveau, couleurSuivante, type Choisies, type Couleur } from "@/lib/lineColors";
 import { ETIQUETTES_BOT, MODES_BOT, botActif, poseSeul, type ModeBot } from "@/lib/botMode";
 import { MAX_CONTRATS, RISQUE_CHALLENGE, lotsDuPlan } from "@/lib/planSize";
+import { SOURCE_COTATION } from "@/lib/quoteSource";
 import { CLE_COMPTES, ecrireComptes, etatCompte, lireComptes, resumeComptes, type Compte } from "@/lib/propAccounts";
 import PropAccounts from "@/components/PropAccounts";
 import { setLevelColor, confirmPlanOrder, refusePlanOrder, addPlanOrder, closePlanOrder, fillPlanOrder, markPlanOrderPlaced, markPlanOrderPulled, removePlanOrder, resendPlanOrder, setPushPrefs, unfillPlanOrder } from "@/lib/actions/planOrders";
@@ -638,6 +639,11 @@ export default function TradingPlan({
    * « RELU CHAQUE MINUTE » était une promesse, pas une mesure — et une
    * promesse ne dit pas qu'une source s'est tue. L'âge affiché est celui de la
    * cotation la plus fraîche, la même que les distances en dessous.
+   *
+   * LE RETARD VIENT DU PROFIL DE LA SOURCE et n'est plus écrit en dur : il
+   * annonçait « différé ~10 min » quoi qu'il arrive, donc il aurait continué à
+   * le dire sur un flux en direct. Une étiquette qui ne peut pas se tromper
+   * vaut mieux qu'une étiquette qu'il faut penser à changer.
    */
   const enTeteLive = (() => {
     // La plus fraîche des cotations, et son propre verdict : c'est le serveur
@@ -648,7 +654,9 @@ export default function TradingPlan({
     return (
       <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
         <span style={{ width: 7, height: 7, borderRadius: "50%", background: !frais || frais.perimee ? LOSS : ORANGE }} />
-        {!frais ? "AUCUN PRIX LU" : `LU IL Y A ${frais.age} MIN · DIFFÉRÉ ~10 MIN`}
+        {!frais
+          ? "AUCUN PRIX LU"
+          : `${frais.age === 0 ? "À L'INSTANT" : `LU IL Y A ${frais.age} MIN`} · ${SOURCE_COTATION.live ? "EN DIRECT" : "DIFFÉRÉ ~10 MIN"}`}
       </span>
     );
   })();
