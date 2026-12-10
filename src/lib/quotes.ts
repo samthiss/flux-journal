@@ -17,6 +17,7 @@
  * portage. À 20 ticks près, sur une alerte d'approche, c'est supportable.
  */
 import { prisma } from "@/lib/prisma";
+import { SOURCE_COTATION } from "@/lib/quoteSource";
 
 /** Les symboles de Yahoo pour les marchés du journal. */
 const YAHOO: Record<string, string> = {
@@ -30,8 +31,14 @@ const YAHOO: Record<string, string> = {
   ZW: "ZW=F",
 };
 
-/** Au-delà, la cotation est trop vieille pour qu'on en tire une alerte. */
-export const COTATION_PERIMEE_MIN = 30;
+/**
+ * Au-delà, la cotation est trop vieille pour qu'on en tire une alerte.
+ *
+ * Vient du profil de la source : une demi-heure a du sens sur un prix déjà
+ * différé de dix minutes, pas sur un flux live, où cinq minutes de silence
+ * sont une panne. Voir `src/lib/quoteSource.ts`.
+ */
+export const COTATION_PERIMEE_MIN = SOURCE_COTATION.perimeeMin;
 
 export type Cotation = { symbol: string; price: number; at: Date; fetchedAt: Date; error: string | null };
 

@@ -5,6 +5,7 @@
  */
 import { chicago, chicagoInstant } from "@/lib/databento/clock";
 import { newsCurrencies } from "@/lib/contracts";
+import { SOURCE_COTATION } from "@/lib/quoteSource";
 
 /** A pair as the plan trades it: its levels and its backtested setting. */
 export type PairPlan = {
@@ -98,14 +99,16 @@ export function windowEndReason(p: PairPlan, end: number, day: string, news: Blo
  * la page les affiche, et un composant de navigateur ne doit pas embarquer le
  * serveur pour lire trois nombres.
  *
- * La marge de vingt ticks vient de la mesure du retard : la cotation est
- * différée d'une dizaine de minutes, et sur un an le prix bouge de 4 ticks en
- * médiane et 11 au 90e centile en dix minutes sur 6E, moins ailleurs. Vingt
- * ticks couvrent donc le retard dans 98 à 99 % des cas.
+ * LES DEUX PREMIERS VIENNENT DU RETARD DE LA SOURCE, et donc de
+ * `src/lib/quoteSource.ts`. Sur Yahoo, la marge de vingt ticks couvre le chemin
+ * que le prix a pu faire depuis le relevé — 4 ticks en médiane et 11 au 90e
+ * centile en dix minutes sur 6E, moins ailleurs, soit 98 à 99 % des cas. Sur un
+ * flux live il n'y a plus de chemin à couvrir, et la marge tombe. Les noms
+ * restent les mêmes : ce qui change est la source, pas ce que le plan en fait.
  */
-export const MARGE_TICKS = 20;
+export const MARGE_TICKS = SOURCE_COTATION.margeTicks;
 /** L'âge maximal d'une cotation pour agir dessus, et non seulement prévenir. */
-export const COTATION_MAX_MIN = 15;
+export const COTATION_MAX_MIN = SOURCE_COTATION.maxMinPourAgir;
 /** Le temps qui doit rester dans la fenêtre pour qu'un ordre vaille d'être posé. */
 export const RESTE_MIN = 10;
 
