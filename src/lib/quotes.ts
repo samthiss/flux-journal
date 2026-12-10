@@ -76,6 +76,14 @@ async function une(symbol: string): Promise<{ price: number; at: Date } | string
  * prix connu — mieux vaut un prix daté qu'aucun prix.
  */
 export async function releverCotations(symbols: string[]): Promise<void> {
+  /*
+    LE GARDE-FOU EST ICI, sur la seule fonction qui écrit, et pas chez les deux
+    appelants. Sur le flux en direct, les prix sont écrits par la connexion
+    tenue ouverte dans `src/lib/databento/live.ts` ; un relevé Yahoo en plus
+    écraserait un prix exact par un prix vieux de dix minutes. Un appelant
+    oublié, c'est ce défaut-là qui revient sans rien pour l'arrêter.
+  */
+  if (SOURCE_COTATION.live) return;
   for (const symbol of symbols) {
     const r = await une(symbol);
     const fetchedAt = new Date();
@@ -112,6 +120,9 @@ export async function releverCotations(symbols: string[]): Promise<void> {
 let enCours: Promise<void> | null = null;
 
 export async function rafraichirSiVieux(symbols: string[], minutes = 5): Promise<void> {
+  // `releverCotations` refuse déjà sur le flux live ; on s'arrête avant les
+  // requêtes qui ne serviraient à rien.
+  if (SOURCE_COTATION.live) return;
   if (!symbols.length) return;
   if (enCours) return enCours;
   const connues = await prisma.marketQuote.findMany({ where: { symbol: { in: symbols } } });
