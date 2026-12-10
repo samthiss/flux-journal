@@ -1,9 +1,13 @@
 /**
  * La sonde du flux Databento en direct : est-ce qu'il parle, et comment ?
  *
- *   DATABENTO_API_KEY=db-... npx tsx scripts/databento-live.ts
- *   DATABENTO_API_KEY=db-... SYMBOLS=6E.c.0 STYPE=continuous npx tsx scripts/databento-live.ts
- *   DATABENTO_API_KEY=db-... ENCODING=dbn npx tsx scripts/databento-live.ts
+ *   npx tsx scripts/databento-live.ts
+ *   SYMBOLS=6E.c.0 STYPE=continuous npx tsx scripts/databento-live.ts
+ *   ENCODING=dbn npx tsx scripts/databento-live.ts
+ *
+ * La clé se pose dans `.env`, sur une ligne `DATABENTO_API_KEY=db-…`, et nulle
+ * part ailleurs : `.env` est ignoré par git, et c'est aussi là que Next ira la
+ * chercher quand le flux sera branché.
  *
  * POURQUOI UNE SONDE ET PAS DIRECTEMENT LE BRANCHEMENT. Deux choses du
  * protocole ne se lisent pas dans la documentation et décident de tout le reste :
@@ -29,7 +33,16 @@
  * Protocole : https://databento.com/docs/api-live/message-flows/authentication
  */
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { createConnection } from "node:net";
+
+/*
+  `.env` est lu ici, parce que `tsx` ne le lit pas tout seul — contrairement à
+  Next, qui le charge pour l'application. Sans ça, la clé posée dans `.env`
+  marcherait dans le journal et pas dans cette sonde, ce qui est exactement le
+  genre d'écart qui fait perdre une demi-heure. `.env` est ignoré par git.
+*/
+if (existsSync(".env")) process.loadEnvFile(".env");
 
 /** Le jeu de données des 7 paires du carnet, et celui de leurs contrats. */
 const DATASET = process.env.DATASET ?? "GLBX.MDP3";
@@ -61,10 +74,11 @@ const cle = process.env.DATABENTO_API_KEY;
 if (!cle) {
   console.error(`Il manque DATABENTO_API_KEY.
 
-La clé ne doit pas être écrite dans le dépôt ni collée dans une conversation :
-pose-la dans ton environnement, puis relance.
+Pose-la toi-même dans .env, qui est ignoré par git :
 
-  DATABENTO_API_KEY=db-... npx tsx scripts/databento-live.ts`);
+  DATABENTO_API_KEY=db-...
+
+puis relance. Ne la colle pas dans une conversation ni dans un commit.`);
   process.exit(1);
 }
 if (!cle.startsWith("db-")) console.warn("⚠ la clé ne commence pas par « db- » : vérifie que c'est bien une clé Databento.\n");
