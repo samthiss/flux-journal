@@ -150,7 +150,28 @@ const PAIRS: Record<string, { source: string; levels: number[]; excludeHours: nu
   // better with them. 1.1202 sits on a plateau (1.1202 to 1.12035 all within
   // 75 of each other), unlike the old 1.11985, which was a one-tick peak
   // under the old stop. Not between 1.1200 and 1.1201: −270 there.
-  "6E": { source: "GLBX-20261113-ULHBVEC84B/6e_front_1m.csv", levels: [1.1202, 1.13015, 1.1398, 1.1505, 1.1597, 1.16595, 1.1683, 1.1757], excludeHours: [], tp1s: FX_TP1, pick: { sl: 25, tp1: 30, tp2: 80 } },
+  // 1.097 and 1.0872 added 10.12.2026, from the trader's reading of the lower
+  // range, and they are the FIRST lines measured on three years of data rather
+  // than one (`scripts/databento-fetch.ts`). The eight lines above span only
+  // 555 ticks, all of it 2025-2026 territory: in 2023-2024, when 6E lived
+  // between 1.034 and 1.125, they produced six trades in a year.
+  //
+  // Over three years the two together add 68 trades and +73 $/month, and they
+  // take the pair's drawdown DOWN from 6657 to 4806 — they trade precisely the
+  // stretch where the eight had nothing, so they fill the long flat the old
+  // book sat through. Over the plan's own year they add nothing at all: the
+  // price never came back down there.
+  //
+  // They are NOT equally good, and only one of them was argued from data.
+  // 1.0872 earns +69 $/month on 44 trades over three years, median trade
+  // +137 $, still +51 without its best — but shows NO structural edge on the
+  // touch test (+0.35 σ, no plateau). 1.097 is the mirror image: the strongest
+  // touch result ever measured here (67.6 % against 52.7 % at its
+  // neighbourhood, +2.96 σ, a 17-tick plateau) and yet +4 $/month, because
+  // half its touches fall outside the plan's hours and a 63 % bounce rate is
+  // arithmetically break-even against TP1 30 on one lot and a 25-tick stop on
+  // two. It is in the plan on the trader's call, with that measured.
+  "6E": { source: "GLBX-20261113-ULHBVEC84B/6e_front_1m.csv", levels: [1.0872, 1.097, 1.1202, 1.13015, 1.1398, 1.1505, 1.1597, 1.16595, 1.1683, 1.1757], excludeHours: [], tp1s: FX_TP1, pick: { sl: 25, tp1: 30, tp2: 80 } },
   // 6J dropped (2026-11-26). It made 150 a month, 4 % of the book, for 481 of
   // drawdown — on its own more than half the portfolio's 790, which falls to
   // 465 without it. 45 a trade against the book's 106, and the only pair that
