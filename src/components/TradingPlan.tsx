@@ -36,6 +36,8 @@ import {
 import { TEINTES, NOMS, couleurDuNiveau, couleurSuivante, type Choisies, type Couleur } from "@/lib/lineColors";
 import { ETIQUETTES_BOT, MODES_BOT, botActif, poseSeul, type ModeBot } from "@/lib/botMode";
 import { MAX_CONTRATS, lotsDuPlan } from "@/lib/planSize";
+import { CLE_COMPTES, ecrireComptes, etatCompte, lireComptes, resumeComptes, type Compte } from "@/lib/propAccounts";
+import PropAccounts from "@/components/PropAccounts";
 import { setLevelColor, confirmPlanOrder, refusePlanOrder, addPlanOrder, closePlanOrder, fillPlanOrder, markPlanOrderPlaced, markPlanOrderPulled, removePlanOrder, resendPlanOrder, setPushPrefs, unfillPlanOrder } from "@/lib/actions/planOrders";
 import { addPushDevice, pushPublicKey, removePushDevice, sendTestPush } from "@/lib/actions/reminders";
 
@@ -1090,6 +1092,18 @@ export default function TradingPlan({
   // ---- Browser-kept: the drawdown ----
   const [ddRaw, setDd] = useLocal("trading-plan-dd");
 
+  /*
+    ---- Où en sont les comptes prop firm ----
+
+    Saisis à la main, comme le drawdown et pour la même raison : la firme ne
+    les expose pas et la base de prod n'est pas lisible depuis ici. L'état d'un
+    compte est calculé dans `src/lib/propAccounts.ts` et pas ici, parce que la
+    tuile du haut et le panneau plus bas doivent dire la même chose.
+  */
+  const [comptesRaw, setComptes] = useLocal(CLE_COMPTES);
+  const comptes = lireComptes(comptesRaw);
+  const etats = comptes.map((c) => etatCompte(c, day));
+
   const alerts: { text: string; red: boolean }[] = [];
   if (dayOver) alerts.push({ text: `JOURNÉE FINIE : ${money(dayPnl)} (limite ${DAY_LIMIT} $). Ferme tout et retire tes ordres, plus aucun trade aujourd'hui.`, red: true });
   else if (dayPnl < 0 && dayPnl - worstStop <= DAY_LIMIT) alerts.push({ text: `Attention : ${money(dayPnl)} aujourd'hui. Un stop de plus peut te faire dépasser ${DAY_LIMIT} $.`, red: false });
@@ -1098,8 +1112,43 @@ export default function TradingPlan({
   else if (live.length === MAX_POSITIONS && posed.length > 0)
     alerts.push({ text: `${MAX_POSITIONS} positions déjà ouvertes : un ordre de plus rempli dépasserait la limite. Retire les ordres posés restants.`, red: false });
 
-  const kpis = [
-    { label: "DD RESTANT", value: ddRaw ? `${Number(ddRaw).toLocaleString("fr-FR")} $` : "—", color: GAIN, sub: "À SAISIR · CLIC POUR MODIFIER", edit: true },
+  const resume = resumeComptes(etats);
+  /** Modifier le drawdown à la main : le repli quand aucun compte n'est saisi. */
+  const demanderDd = () => {
+    const v = window.prompt("Drawdown restant sur le compte, en $ (lu chez la firme) :", ddRaw ?? "");
+    if (v !== null && v.trim() !== "" && Number.isFinite(Number(v.replace(/\s/g, "").replace(",", ".")))) setDd(String(Number(v.replace(/\s/g, "").replace(",", "."))));
+  };
+
+  const kpis: { label: string; value: string; color: string; sub: string; ask?: () => void }[] = [
+    /*
+      Le drawdown vient des comptes dès qu'il y en a un, et c'est le PLUS BAS
+      des leurs : le compte le plus proche de sa limite est celui qui décide,
+      puisque le perdre casse la série master/slave. Sans compte saisi, la
+      valeur tapée à la main reste — elle était là avant eux et des pages
+      l'utilisent déjà.
+    */
+    resume.dd
+      ? {
+          label: "DD RESTANT",
+          value: `${resume.dd.valeur.toLocaleString("fr-FR")} $`,
+          color: resume.dd.valeur <= 500 ? LOSS : GAIN,
+          sub: `LE PLUS BAS · ${resume.dd.nom.toUpperCase()}`.slice(0, 34),
+        }
+      : { label: "DD RESTANT", value: ddRaw ? `${Number(ddRaw).toLocaleString("fr-FR")} $` : "—", color: GAIN, sub: "À SAISIR · CLIC POUR MODIFIER", ask: demanderDd },
+    /*
+      Où il en est de ses objectifs. Un seul compte montre son chiffre ; avec
+      plusieurs, c'est le profit cumulé sur l'objectif cumulé — la moyenne des
+      pourcentages donnerait le même poids à un 50k et à un 10k.
+    */
+    {
+      label: "OBJECTIF",
+      value: resume.part === null ? "—" : `${Math.round(resume.part * 100)} %`,
+      color: resume.part === null ? DIM : resume.passes === resume.total ? GAIN : resume.profit < 0 ? LOSS : ORANGE,
+      sub:
+        resume.total === 0
+          ? "AUCUN COMPTE SAISI"
+          : `${Math.round(resume.profit).toLocaleString("fr-FR")} / ${Math.round(resume.objectif).toLocaleString("fr-FR")} $ · ${resume.passes}/${resume.total} PASSÉ${resume.passes > 1 ? "S" : ""}${resume.joursRestants !== null ? ` · ≈ ${resume.joursRestants} J` : ""}`.slice(0, 40),
+    },
     { label: "P&L DU JOUR", value: money(dayPnl), color: dayPnl > 0 ? GAIN : dayPnl < 0 ? LOSS : "#E6E6E6", sub: dayOver ? "JOURNÉE FINIE" : `RESTE ${Math.round(dayPnl - DAY_LIMIT)} $ AVANT ${DAY_LIMIT}` },
     { label: "TRADES EN COURS", value: `${live.length} / ${MAX_POSITIONS}`, color: live.length > MAX_POSITIONS ? LOSS : "#E6E6E6", sub: `${contracts} / ${MAX_CONTRACTS} CONTRATS · ${posed.length} ORDRE${posed.length > 1 ? "S" : ""} POSÉ${posed.length > 1 ? "S" : ""}` },
     { label: "PAIRES OUVERTES", value: `${openNow} / ${pairs.length}`, color: BUY, sub: isToday ? "SELON LES HORAIRES" : "SÉANCE PAS COMMENCÉE" },
@@ -1859,15 +1908,8 @@ export default function TradingPlan({
         {kpis.map((k) => (
           <div
             key={k.label}
-            onClick={
-              k.edit
-                ? () => {
-                    const v = window.prompt("Drawdown restant sur le compte, en $ (lu sur LMI) :", ddRaw ?? "");
-                    if (v !== null && v.trim() !== "" && Number.isFinite(Number(v.replace(/\s/g, "").replace(",", ".")))) setDd(String(Number(v.replace(/\s/g, "").replace(",", "."))));
-                  }
-                : undefined
-            }
-            style={{ padding: "8px 12px", borderRight: "1px solid #2E2E2E", cursor: k.edit ? "pointer" : "default" }}
+            onClick={k.ask}
+            style={{ padding: "8px 12px", borderRight: "1px solid #2E2E2E", cursor: k.ask ? "pointer" : "default" }}
           >
             <div style={{ color: ORANGE, fontSize: 10.5, fontWeight: 700 }}>{k.label}</div>
             <div style={{ fontSize: 22, fontWeight: 700, color: k.color, lineHeight: 1.3 }}>{k.value}</div>
@@ -2175,6 +2217,16 @@ export default function TradingPlan({
             })}
             </div>
           </Panel>
+        {/* Où en sont les comptes : au-dessus du fil, parce que c'est la
+            question qu'il se pose en ouvrant la page, et que le fil se lit
+            après coup. */}
+        <Panel
+          title="COMPTES PROP FIRM"
+          right={resume.total ? `${resume.passes}/${resume.total} PASSÉ${resume.passes > 1 ? "S" : ""}` : "AUCUN"}
+        >
+          <PropAccounts etats={etats} onChange={(c: Compte[]) => setComptes(ecrireComptes(c))} />
+        </Panel>
+
         <Panel title="FIL DE LA SÉANCE" right={filVu.length ? `${filVu.length} ÉVÉNEMENT${filVu.length > 1 ? "S" : ""}` : "RIEN ENCORE"}>
           {panneauFil}
         </Panel>
@@ -2281,15 +2333,8 @@ export default function TradingPlan({
           {kpis.map((k) => (
             <div
               key={k.label}
-              onClick={
-                k.edit
-                  ? () => {
-                      const v = window.prompt("Drawdown restant sur le compte, en $ (lu sur LMI) :", ddRaw ?? "");
-                      if (v !== null && v.trim() !== "" && Number.isFinite(Number(v.replace(/\s/g, "").replace(",", ".")))) setDd(String(Number(v.replace(/\s/g, "").replace(",", "."))));
-                    }
-                  : undefined
-              }
-              style={{ padding: "8px 12px", borderRight: "1px solid #1A1A1A", borderBottom: "1px solid #1A1A1A" }}
+              onClick={k.ask}
+              style={{ padding: "8px 12px", borderRight: "1px solid #1A1A1A", borderBottom: "1px solid #1A1A1A", cursor: k.ask ? "pointer" : "default" }}
             >
               <div style={{ color: ORANGE, fontSize: 10, fontWeight: 700 }}>{k.label}</div>
               <div style={{ fontSize: 18, fontWeight: 700, color: k.color, lineHeight: 1.3 }}>{k.value}</div>
@@ -2433,6 +2478,9 @@ export default function TradingPlan({
             );
           })}
 
+          </MobileHead>
+          <MobileHead title="COMPTES PROP FIRM" right={resume.total ? `${resume.passes}/${resume.total} PASSÉ${resume.passes > 1 ? "S" : ""}` : "AUCUN"}>
+            <PropAccounts etats={etats} onChange={(c: Compte[]) => setComptes(ecrireComptes(c))} />
           </MobileHead>
           <MobileHead title="FIL DE LA SÉANCE" right={filVu.length ? `${filVu.length} ÉVÉNEMENT${filVu.length > 1 ? "S" : ""}` : "RIEN ENCORE"}>
           {panneauFil}
