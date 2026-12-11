@@ -1,5 +1,6 @@
 "use client";
 
+import { APPROX } from "@/lib/quoteApprox";
 import Link from "next/link";
 import { useEffect, useMemo, useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -1278,8 +1279,11 @@ export default function TradingPlan({
     if (Math.abs(q.ticks) > 2 * p.sl) return null;
     const enFenetre = (windows[p.symbol] ?? []).some(([a, b]) => now >= a && now < b);
     const ecart = `${Math.abs(q.ticks)} ticks ${q.ticks > 0 ? "sous" : "au-dessus de"} ${px(q.niveau, p.symbol)}`;
+    const approx = APPROX[p.symbol] ? "≈ " : "";
     if (q.perimee && enFenetre) return { texte: `prix figé depuis ${depuis(q.age)} — source muette`, couleur: ORANGE, poser: null };
-    if (q.perimee) return { texte: `${px(q.price, p.symbol)} · ${ecart} · dernier prix connu, il y a ${depuis(q.age)}`, couleur: DIM, poser: null };
+    if (q.perimee) return { texte: `${approx}${px(q.price, p.symbol)} · ${ecart} · dernier prix connu, il y a ${depuis(q.age)}`, couleur: DIM, poser: null };
+    // Eurex : l'indice plus un écart. À voir, pas à poser : le vrai prix est sur VolFix.
+    if (APPROX[p.symbol]) return { texte: `${approx}${px(q.price, p.symbol)} · ${ecart} · ${APPROX[p.symbol].indice} + ${APPROX[p.symbol].ecart}, il y a ${depuis(q.age)} — vérifier sur VolFix`, couleur: Math.abs(q.ticks) <= p.sl ? ORANGE : "#A8A8A8", poser: null };
 
     /**
      * De quel côté l'ordre se pose, décidé par le côté d'où le prix arrive :

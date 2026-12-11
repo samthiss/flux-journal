@@ -8,6 +8,7 @@ import { afterMs, consommee, ecarteeParLOuverture, orderWindows, windowEndReason
 import { sessionDate } from "@/lib/databento/clock";
 import { fmtPrice } from "@/lib/databento/format";
 import { COTATION_PERIMEE_MIN, ageMin, cotations, ligneLaPlusProche, releverCotations } from "@/lib/quotes";
+import { estApprox } from "@/lib/quoteApprox";
 import { ouvertures, releverOuvertures } from "@/lib/sessionOpen";
 import { releverZones, zonesTouchees } from "@/lib/zoneTouch";
 import { nettoyerPropositions, posesAutomatiques, retirerPourNews, retirerZonesMortes } from "@/lib/autoOrders";
@@ -205,11 +206,11 @@ export async function remindersTick(now = Date.now()) {
         day,
         symbol: c.symbol,
         kind: "approche",
-        message: `À ${Math.abs(proche.ticks)} ticks de ${fmtPrice(proche.niveau, c.symbol, p.tick)} · ${fmtPrice(c.price, c.symbol, p.tick)} il y a ${age} min.`,
+        message: `${estApprox(c.symbol) ? "≈ " : ""}À ${Math.abs(proche.ticks)} ticks de ${fmtPrice(proche.niveau, c.symbol, p.tick)} · ${fmtPrice(c.price, c.symbol, p.tick)} il y a ${age} min${estApprox(c.symbol) ? " (indice + écart : vérifier sur VolFix)" : ""}.`,
       });
       await pushOnce(`approche|${day}|${c.symbol}|${proche.niveau}`, {
         title: `${c.symbol} à ${Math.abs(proche.ticks)} ticks de ${fmtPrice(proche.niveau, c.symbol, p.tick)}`,
-        body: `${fmtPrice(c.price, c.symbol, p.tick)} il y a ${age} min (prix différé). Pose ton ordre si la zone tient.`,
+        body: `${fmtPrice(c.price, c.symbol, p.tick)} il y a ${age} min (${estApprox(c.symbol) ? "prix approximatif, indice + écart : vérifie sur VolFix" : "prix différé"}). Pose ton ordre si la zone tient.`,
         url: URL,
         tag: `approche-${c.symbol}-${proche.niveau}`,
       });

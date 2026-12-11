@@ -29,6 +29,7 @@
 import { prisma } from "@/lib/prisma";
 import { pushAll } from "@/lib/push";
 import { ageMin, cotations, ligneLaPlusProche } from "@/lib/quotes";
+import { estApprox } from "@/lib/quoteApprox";
 import { BLACKOUT_MS, COTATION_MAX_MIN, MARGE_TICKS, RAISON_NEWS, RAISON_ZONE, RESTE_MIN, afterMs, blocksFor, consommee, ecarteeParLOuverture, ligneFinie, orderPrices, orderWindows, type Blocking, type PairPlan } from "@/lib/tradingPlan";
 import { fmtPrice } from "@/lib/databento/format";
 import { noterEvenement } from "@/lib/planEvents";
@@ -61,6 +62,8 @@ export async function posesAutomatiques(now: number, plans: PairPlan[], blocking
   for (const c of q) {
     const p = plans.find((x) => x.symbol === c.symbol);
     if (!p) continue;
+    // Un prix approximatif (Eurex, l'indice plus un écart) ne pose jamais d'ordre.
+    if (estApprox(c.symbol)) continue;
     if (ageMin(c, now) > COTATION_MAX_MIN) continue;
 
     // Dans une fenêtre, et avec du temps devant : les news et les heures
@@ -294,7 +297,7 @@ export async function retirerZonesMortes(now: number, day: string, plans: PairPl
     const p = plans.find((x) => x.symbol === o.symbol);
     // Le prix du moment, et assez frais pour qu'on s'y fie.
     const c = q.find((x) => x.symbol === o.symbol);
-    if (!c || ageMin(c, now) > COTATION_MAX_MIN) continue;
+    if (!c || estApprox(c.symbol) || ageMin(c, now) > COTATION_MAX_MIN) continue;
     // Au-delà du SL : sous lui en achat, au-dessus en vente.
     const auDelaDuSl = o.side === "Long" ? c.price <= o.sl : c.price >= o.sl;
     if (!auDelaDuSl) continue;
@@ -324,6 +327,8 @@ export async function nettoyerPropositions(now: number, plans: PairPlan[], block
   for (const o of props) {
     const p = plans.find((x) => x.symbol === o.symbol);
     const c = q.find((x) => x.symbol === o.symbol);
+    // Eurex : le prix approximatif ne juge pas une proposition faite à la main.
+    if (estApprox(o.symbol)) continue;
     const dedans = p ? orderWindows(p, day, blocking).some(([a, b]) => now >= a && now < b) : false;
     const loin = !p || !c || Math.abs((o.level - c.price) / p.tick) > 2 * MARGE_TICKS;
     const vieille = !c || ageMin(c, now) > COTATION_MAX_MIN;

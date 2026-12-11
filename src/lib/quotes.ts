@@ -18,6 +18,7 @@
  */
 import { prisma } from "@/lib/prisma";
 import { SOURCE_COTATION } from "@/lib/quoteSource";
+import { APPROX } from "@/lib/quoteApprox";
 
 /** Les symboles de Yahoo pour les marchés du journal. */
 const YAHOO: Record<string, string> = {
@@ -39,7 +40,7 @@ const YAHOO: Record<string, string> = {
   ZM: "ZM=F",
   ZL: "ZL=F",
   TN: "TN=F",
-  // FDXM, FESX, FGBL : Yahoo ne cote pas ces contrats Eurex — pas de prix ici.
+  // FESX et FDXM : l'indice plus un écart, voir `quoteApprox.ts`. FGBL : rien.
   ZN: "ZN=F",
   ZS: "ZS=F",
   ZW: "ZW=F",
@@ -60,7 +61,8 @@ export type Cotation = { symbol: string; price: number; at: Date; fetchedAt: Dat
 export const ageMin = (q: { at: Date }, maintenant = Date.now()) => Math.round((maintenant - q.at.getTime()) / 60000);
 
 async function une(symbol: string): Promise<{ price: number; at: Date } | string> {
-  const y = YAHOO[symbol];
+  const approx = APPROX[symbol];
+  const y = approx?.yahoo ?? YAHOO[symbol];
   if (!y) return `pas de symbole connu pour ${symbol}`;
   try {
     const r = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(y)}?interval=1m&range=1d`, {
@@ -74,7 +76,7 @@ async function une(symbol: string): Promise<{ price: number; at: Date } | string
     const j = (await r.json()) as { chart?: { result?: { meta?: { regularMarketPrice?: number; regularMarketTime?: number } }[] } };
     const m = j.chart?.result?.[0]?.meta;
     if (typeof m?.regularMarketPrice !== "number" || !m.regularMarketTime) return "réponse sans prix";
-    return { price: m.regularMarketPrice, at: new Date(m.regularMarketTime * 1000) };
+    return { price: m.regularMarketPrice + (approx?.ecart ?? 0), at: new Date(m.regularMarketTime * 1000) };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     return msg.includes("timeout") || msg.includes("abort") ? "pas de réponse en 12 s" : msg.slice(0, 120);
