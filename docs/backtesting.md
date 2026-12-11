@@ -132,9 +132,26 @@ Une règle automatique ne sait pas reproduire ce tri (voir §7, 21.11 : réglée
 **Prix jamais visité** : attendre une range nette ou un gros pullback, **puis que le marché en sorte par un breakout**. Seulement après la cassure, tracer les zones au haut et au bas de la range, ou à l'extrême d'où le pullback est reparti (exemple : 6E 1,11465). Avant le breakout, la range ou le pullback n'est pas fini : ses bords peuvent encore bouger, on ne trace rien. **Le dernier creux cassé devient souvent une résistance** quand le prix revient dessus : c'est en général le bas du pullback ou de la range, et on y trace une zone. À l'inverse, le dernier sommet cassé devient souvent un support.
 
 **Avant de l'ajouter dans l'appli**
-- La tester à ±10 ticks (±30 si besoin). La garder si elle gagne sur une bonne partie des positions autour, pas seulement au tick près.
-- Poser la ligne au milieu de la partie qui gagne, en tapant le prix exact dans les réglages de la ligne au lieu de la glisser.
+- La faire passer par la méthode de l'outil ci-dessous : sur 12 mois, une bande à la mesure du marché, 70 % de gagnants.
+- Tracer la ligne au « prix à tracer » du test, en tapant le prix exact dans les réglages de la ligne au lieu de la glisser.
 - Une zone que le marché n'a pas encore atteinte peut être enlevée.
+
+### La méthode de l'outil (11.12.2026)
+
+Les zones se trouvent et se vérifient avec les outils, dans cet ordre. Une zone qui passe toutes les étapes est une **zone valide**.
+
+1. **Douze mois, pas plus.** Tout se mesure sur les 12 derniers mois (`DEPUIS=` = aujourd'hui moins un an). Une zone vient de la structure récente du prix ; la juger sur des années où son prix ne voulait rien dire mesure autre chose que ce qu'elle prétend.
+2. **Le réglage de la paire d'abord.** SL, TP1, TP2 et horaires se cherchent pour chaque paire avant tout le reste (`scripts/essai-reglages.ts`, sur toutes les zones candidates, `DEPUIS=`). Un réglage emprunté fausse la suite : 6A testée avec le TP1 30 de 6E avait 1 zone valide, avec son propre TP1 20 elle en a 3.
+3. **Le balayage** (`scripts/balayer-dollars.ts`, `DEPUIS=`) : une ligne essayée tous les 4 ticks sur toute la plage des 12 mois, le plan complet rejoué sur chacune. Un prix compte s'il a au moins 5 trades, **au moins 70 % de gagnants**, et s'il gagne sur l'ensemble et sur la seconde moitié de ses passages. Une zone = plusieurs prix voisins qui comptent tous.
+4. **Le tri.** Garder les zones larges (4 prix voisins ou plus) et les plus fortes ; une zone de 2 ou 3 prix est souvent ce que le hasard donne quand on en essaie des centaines.
+5. **La chart du trader.** Une zone ne reste que si c'est un support ou une résistance sur sa chart.
+6. **Le test de ligne** (`scripts/essai-ligne.ts`, `DEPUIS=`) : le **prix à tracer** est le centre des 5 meilleurs ticks voisins (« prix à tracer » dans le verdict), **pas** le milieu affiché par le balayage — sur MES, la zone 7 736 → 7 766 est centrée sur 7 751 (+22 $/mois), son prix à tracer est 7 741 (+50). La zone est valide si elle a au moins 5 trades, gagne sur les 12 mois, tient sur sa bande (60 % des positions gagnantes) et a **au moins 70 % de gagnants**. **La bande suit la volatilité du marché** : ± 10 % du range médian d'une journée sur les 12 mois (6E ±10 ticks, 6A ±8, 6S ±14, MES ±30, ZW ±6, ZC ±3). Une bande fixe de 10 ticks valait 3 % d'une journée de MES et 17 % d'une journée de ZW, où elle faisait deux fois le TP1. Le test affiche aussi la **force du rebond** (le mouvement en 15 et 60 minutes après l'entrée, et combien de trades atteignent le TP1 en 15 minutes) : une information, pas encore un critère.
+7. **Le tri final** (`scripts/essai-reglages.ts CHOISIR=1`, avec les prix à tracer et le réglage seul) :
+   - deux zones à moins de **SL + TP2** ticks l'une de l'autre sont la même zone : un trade pris sur l'une va jusqu'à l'autre avant son stop ou son TP2. On garde celle qui rapporte le plus (MES : 7 567 plutôt que 7 593, 6 846,75 plutôt que 6 897,25) ;
+   - **7 zones au plus par paire**, les plus rentables (règle de tracé : 3 à 7 grandes zones). MES avait 14 zones valides ; en en gardant 6, elle passe de +909 à +509 $/mois mais reste à 88 % de gagnants.
+8. **La paire entière** : le même script donne le résultat des zones choisies ensemble, sous la règle d'un trade par jour.
+
+Ce que la méthode ne dit pas : les zones sont trouvées et mesurées sur la même année, donc leurs chiffres sont flatteurs. Le vrai juge est le résultat en réel, sur des trades pris après le tracé.
 
 **Retirer**
 - Revue tous les 3 mois (prochaine vers le 20.02.2027), pas chaque mois.
@@ -142,9 +159,38 @@ Une règle automatique ne sait pas reproduire ce tri (voir §7, 21.11 : réglée
 - Retirer une zone dont les 10 derniers trades gagnent moins de 50 %, seulement à partir de 10 trades sur la zone.
 - Entre deux revues, ne rien toucher, même après 2 ou 3 stops d'affilée sur une zone.
 
-## 4. Les chiffres (état au 26.11.2026, 7 paires)
+## 4. Les chiffres (état au 11.12.2026, 24 marchés ; le tableau détaillé date du 26.11)
 
-> **11.12.2026 : 6E réduite à 3 lignes** (voir §5). Seule sa ligne du tableau ci-dessous est à jour ; 6A ajoutée le même jour avec 2 lignes. Le carnet recalculé fait **3 978 $/mois** net, drawdown EOD 827 $, 291 trades, 8 paires. Les autres chiffres de cette section datent du 26.11.
+> **11.12.2026, soir : la méthode des zones sur tous les marchés.** Le plan passe à **24 marchés**, chacun avec ses zones, son réglage et ses lots trouvés par `scripts/methode-marche.ts` sur les 12 derniers mois (10.12.2025 → 10.12.2026). Les lots : le tableau des marchés du trader comme plafond, réduits pour que le SL ne risque jamais plus de 500 $ ; à 1 lot (ZN, TN, FDXM), une seule sortie. Carnet : **16 664 $/mois** net, 1 106 trades, drawdown EOD 656 $, pire journée −656 $ (une journée au-delà des 500 $). Le plafond de 5 contrats refuse 326 trades et en réduit 180. **Chiffres flatteurs** : zones trouvées et mesurées sur la même année. Le tableau ci-dessous date du 26.11 et ne décrit plus le plan. Écartés : SI (trop gros pour le compte), ZF et ZT (aucune zone). Eurex (FDXM, FESX, FGBL) : en euros comptés comme des dollars, sans prix en direct dans l'appli (Yahoo ne les cote pas, Databento demande une licence temps réel).
+>
+> | Marché | Réglage (ticks) | Lots | Zones | $/mois | Trades | Gagnants |
+> |---|---|---|---|---|---|---|
+> | 6E | SL 20 / TP1 16 / TP2 81 / runner BE posé | 4 | 7 | 2006 | 79 | 84 % |
+> | 6B | SL 20 / TP1 15 / TP2 54 / runner trail 0.5×TP1 | 4 | 2 | 349 | 17 | 82 % |
+> | 6J | SL 18 / TP1 18 / TP2 48 / runner BE posé | 4 | 3 | 624 | 33 | 82 % |
+> | 6A | SL 17 / TP1 14 / TP2 68 / runner BE posé | 5 | 5 | 1167 | 55 | 76 % |
+> | 6C | SL 20 / TP1 15 / TP2 40 / runner trail 0.5×TP1 | 5 | 6 | 829 | 52 | 83 % |
+> | 6S | SL 28 / TP1 22 / TP2 110 / runner trail 0.5×TP1 | 2 | 6 | 834 | 63 | 83 % |
+> | 6N | SL 25 / TP1 18 / TP2 66 / runner trail 0.5×TP1 | 4 | 5 | 811 | 37 | 86 % |
+> | MES | SL 59 / TP1 36 / TP2 238 / runner BE posé | 5 | 7 | 1392 | 110 | 85 % |
+> | MNQ | SL 260 / TP1 277 / TP2 1387 / runner BE posé | 3 | 4 | 1021 | 36 | 81 % |
+> | MYM | SL 166 / TP1 88 / TP2 442 / runner trail 1×TP1 | 5 | 5 | 823 | 78 | 82 % |
+> | M2K | SL 169 / TP1 93 / TP2 338 / runner BE posé | 5 | 7 | 1242 | 104 | 84 % |
+> | MGC | SL 131 / TP1 104 / TP2 696 / runner BE posé | 3 | 7 | 1813 | 79 | 87 % |
+> | MCL | SL 96 / TP1 51 / TP2 256 / runner BE posé | 5 | 7 | 1068 | 93 | 81 % |
+> | NG | SL 23 / TP1 14 / TP2 92 / runner trail 0.5×TP1 | 2 | 7 | 1261 | 95 | 84 % |
+> | ZS | SL 20 / TP1 11 / TP2 53 / runner trail 0.5×TP1 | 2 | 5 | 587 | 37 | 92 % |
+> | ZW | SL 18 / TP1 13 / TP2 48 / runner trail 0.5×TP1 | 2 | 6 | 624 | 50 | 82 % |
+> | ZC | SL 9 / TP1 5 / TP2 25 / runner BE posé | 2 | 2 | 91 | 14 | 86 % |
+> | ZM | SL 25 / TP1 14 / TP2 50 / runner BE posé | 2 | 4 | 455 | 29 | 83 % |
+> | ZL | SL 21 / TP1 17 / TP2 111 / runner trail 1×TP1 | 3 | 2 | 364 | 16 | 88 % |
+> | ZN | SL 11 / TP 6 (1 lot, sortie unique) | 1 | 6 | 144 | 31 | 84 % |
+> | TN | SL 10 / TP 7 (1 lot, sortie unique) | 1 | 5 | 144 | 31 | 77 % |
+> | FDXM | SL 100 / TP 40 (1 lot, sortie unique) | 1 | 6 | 1273 | 116 | 90 % |
+> | FESX | SL 18 / TP1 14 / TP2 71 / runner trail 0.5×TP1 | 2 | 5 | 2424 | 102 | 88 % |
+> | FGBL | SL 22 / TP1 12 / TP2 44 / runner trail 0.5×TP1 | 2 | 7 | 1514 | 75 | 93 % |
+>
+> Les $/mois de ce tableau sont ceux du marché seul (`methode-marche.ts`) ; le carnet ensemble, sous le plafond de 5 contrats, fait moins que leur somme.
 
 Le backtest porte sur un an de données Databento, de novembre 2025 à novembre 2026. Il est compté **de façon prudente** : un ordre n'est considéré comme rempli que si le prix le dépasse d'au moins 1 tick.
 

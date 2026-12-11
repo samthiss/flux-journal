@@ -62,7 +62,12 @@ export const LOTS_BASE = 2;
  * journée, mesuré paire par paire. Ce n'est pas une formule : c'est une
  * décision par paire, et elle doit se relire comme telle.
  */
-export const LOTS_PAR_PAIRE: Record<string, number> = { "6N": 4, "6C": 4, ZS: 3 };
+/*
+ * Depuis le 11.12.2026 (méthode des zones sur tous les marchés) : les lots du
+ * tableau des marchés du trader comme plafond, réduits pour que le SL de la
+ * paire ne risque jamais plus de 500 $. À un lot, une seule sortie.
+ */
+export const LOTS_PAR_PAIRE: Record<string, number> = { "6E": 4, "6B": 4, "6J": 4, "6A": 5, "6C": 5, "6S": 2, "6N": 4, MES: 5, MNQ: 3, MYM: 5, M2K: 5, MGC: 3, MCL: 5, NG: 2, ZS: 2, ZW: 2, ZC: 2, ZM: 2, ZL: 3, ZN: 1, TN: 1, FDXM: 1, FESX: 2, FGBL: 2 };
 
 /**
  * LE MODE CHALLENGE : la taille montée tant qu'un compte n'est pas passé.

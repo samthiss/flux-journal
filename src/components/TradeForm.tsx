@@ -11,7 +11,7 @@ import { fmtPrice, fmtZone } from "@/lib/databento/format";
 import type { LevelPlan } from "@/lib/databento/plans";
 import { PLANNED_STRATEGIES, STRATEGY_OPTIONS, YEARLY_LEVELS } from "@/lib/strategies";
 
-const SYMBOL_OPTIONS = ["6E", "6B", "6J", "6N", "6C", "6A", "ZN", "ZS", "ZW"] as const;
+const SYMBOL_OPTIONS = ["6E", "6B", "6J", "6N", "6C", "6A", "6S", "ZN", "TN", "ZS", "ZW", "ZC", "ZM", "ZL", "MES", "MNQ", "MYM", "M2K", "MGC", "MCL", "NG", "FDXM", "FESX", "FGBL"] as const;
 
 /** What a trade can be filed under. */
 const SETUP_OPTIONS = ["Backtest reverse", "Trend run"] as const;

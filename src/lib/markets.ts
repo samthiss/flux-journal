@@ -113,6 +113,9 @@ const CONTRACT_CURRENCY: Record<string, string> = {
   "6A": "AUD",
   "6N": "NZD",
   "6S": "CHF",
+  FESX: "EUR",
+  FDXM: "EUR",
+  FGBL: "EUR",
 };
 
 export function currenciesFor(market: string): string[] {

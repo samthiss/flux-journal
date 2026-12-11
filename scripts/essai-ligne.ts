@@ -34,14 +34,22 @@ import type { Dataset } from "@/lib/databento/parse";
 import { getHighImpactBetween } from "@/lib/economicCalendar";
 import { CONTRACTS, newsCurrencies } from "@/lib/contracts";
 import { LOTS_BASE, LOTS_PAR_PAIRE } from "@/lib/planSize";
-import { PAIRS } from "./pairs-table";
+import { PAIRS, paire, fraisParDefaut } from "./pairs-table";
 
-const FRAIS: Record<string, number> = { "6A": 3.22, "6B": 3.22, "6E": 3.22, "6N": 3.22, "6C": 3.22, ZN: 1.52, ZS: 4.12, ZW: 4.12 };
+const FRAIS: Record<string, number> = { "6A": 3.22, "6S": 3.22, MES: 1.24, "6B": 3.22, "6E": 3.22, "6N": 3.22, "6C": 3.22, ZN: 1.52, ZS: 4.12, ZW: 4.12, ZC: 4.12 };
 
 const SYMBOL = (process.env.SYMBOL ?? "6E").toUpperCase();
 const NIVEAU = Number(process.env.NIVEAU ?? 0);
 /** La demi-largeur du balayage, en ticks. 10 de chaque côté = la bande tracée. */
-const BANDE = Number(process.env.BANDE ?? 10);
+/**
+ * La bande de test autour de la ligne, en ticks. Par défaut, 10 % du range
+ * médian d'une journée sur la période mesurée (règle du trader, 11.12.2026) :
+ * une bande fixe de 10 ticks valait 3 % d'une journée de MES et 17 % d'une
+ * journée de ZW, trop facile pour l'un, trop dure pour l'autre. 10 % est ce que
+ * 10 ticks valent sur 6E, où la bande avait été réglée. BANDE=10 pour l'ancienne.
+ */
+const BANDE_ENV = process.env.BANDE;
+const PART_BANDE = Number(process.env.PART_BANDE ?? 0.1);
 /** La source des barres. Par défaut celle de la table des paires. */
 const SRC = process.env.SRC ?? "";
 /** Où couper entre « ce qu'il a pu regarder » et « le vrai chiffre ». */
@@ -64,10 +72,12 @@ const INVERSE = process.env.INVERSE === "1";
  * contre le cercle « tracé puis mesuré sur la même chose ».
  */
 const DEPUIS = process.env.DEPUIS ?? "";
+/** Le minimum de trades gagnants pour garder une ligne, en % (règle du trader, 11.12.2026). */
+const MIN_GAGNANTS = Number(process.env.MIN_GAGNANTS ?? 70);
 const JUSQUA = process.env.JUSQUA ?? "";
 
 if (!(NIVEAU > 0)) {
-  console.error(`Il faut un niveau.\n\n  NIVEAU=1.096 npx tsx scripts/essai-ligne.ts\n\nOptions : SYMBOL (6E), BANDE (10 ticks), SRC (source des barres), COUPE (AAAA-MM-JJ).`);
+  console.error(`Il faut un niveau.\n\n  NIVEAU=1.096 npx tsx scripts/essai-ligne.ts\n\nOptions : SYMBOL (6E), BANDE (ticks ; par défaut 10 % du range médian d'un jour), PART_BANDE (0.1), SRC (source des barres), COUPE (AAAA-MM-JJ).`);
   process.exit(1);
 }
 
@@ -82,17 +92,20 @@ function tranche(d: Dataset, de: number, a: number): Dataset {
 }
 
 (async () => {
-  const pair = PAIRS[SYMBOL];
+  const pair = paire(SYMBOL);
   const spec = CONTRACTS[SYMBOL];
   if (!pair || !spec) throw new Error(`paire inconnue : ${SYMBOL}`);
-  const lots = LOTS_PAR_PAIRE[SYMBOL] ?? LOTS_BASE;
-  const frais = FRAIS[SYMBOL] * 2 * lots;
+  /* Les lots au plus (LOTS, ceux du tableau des marchés), réduits pour que le SL ne risque pas plus de 500 $. */
+  const lots = Math.max(1, Math.min(Number(process.env.LOTS ?? 0) || (LOTS_PAR_PAIRE[SYMBOL] ?? LOTS_BASE), Math.floor(500 / (pair.pick.sl * spec.tickValue))));
+  const frais = (FRAIS[SYMBOL] ?? fraisParDefaut(SYMBOL)) * 2 * lots;
   const brut = bars(SYMBOL, SRC || pair.source);
   const tout =
     DEPUIS || JUSQUA
       ? tranche(brut, DEPUIS ? Date.parse(`${DEPUIS}T00:00:00Z`) : brut.from, JUSQUA ? Date.parse(`${JUSQUA}T23:59:00Z`) : brut.to)
       : brut;
   if (tout.n < 100) throw new Error(`pas de barres dans la fenêtre (le fichier va du ${new Date(brut.from).toISOString().slice(0, 10)} au ${new Date(brut.to).toISOString().slice(0, 10)})`);
+  const BANDE = BANDE_ENV ? Number(BANDE_ENV) : bandeVolatilite(tout, spec.tickSize, PART_BANDE);
+  if (!BANDE_ENV) console.log(`Bande : ±${BANDE} ticks, ${Math.round(PART_BANDE * 100)} % du range médian d'une journée sur la période.`);
   const dev = newsCurrencies(SYMBOL);
   const events = await getHighImpactBetween(new Date(tout.from - 864e5), new Date(tout.to + 864e5), dev);
   if (!events) throw new Error("calendrier illisible");
@@ -102,10 +115,16 @@ function tranche(d: Dataset, de: number, a: number): Dataset {
     rules: { ...DEFAULT_RULES, hours: [2, 14], excludeHours: pair.excludeHours, blackout: { before: 10, after: 10, all: true }, minApproach: 15 },
     flatBeforeNews: false, ddLimit: 2000, ddMode: "eod", objective: "pnl", maxLossPerTrade: 500, fill: { through: 1 },
   };
-  const grille = (niveau: number): Grid => ({
+  /* Un seul lot (tableau des marchés : SI, ZN, ZT, ZF, TN) : il ne se coupe pas en deux, une seule sortie au TP1. */
+  const grille = (niveau: number): Grid => lots === 1 ? {
+    offsets: [pair.offset ?? 1], sls: [pair.pick.sl], tp1s: [pair.pick.tp1], tp2s: [], acts: [], dists: [],
+    kinds: ["fixed"], singleExit: true, newsModes: ["all"],
+  } : ({
     offsets: [pair.offset ?? 1], sls: [pair.pick.sl], tp1s: [pair.pick.tp1],
     tp2s: pair.pick.tp2 ? [pair.pick.tp2] : [], acts: [], dists: [],
-    kinds: ["tp1trail"], trailFromTp1: 1, newsModes: ["all"],
+    kinds: ["tp1trail"], newsModes: ["all"],
+    // Le runner comme le plan le gère : à la distance du TP1, ou posé à l'entrée (ZW, `pick.trail` plus large que le TP2).
+    trailFromTp1: (pair.pick.trail ?? pair.pick.tp1) / pair.pick.tp1,
     ...(niveau ? {} : {}),
   });
 
@@ -157,6 +176,7 @@ function tranche(d: Dataset, de: number, a: number): Dataset {
     const ordre = [...(r.top[0]?.trades ?? [])].sort((x, y) => x[0] - y[0]);
     const m = Math.floor(ordre.length / 2);
     return {
+      ordre,
       tout: chiffrer(ordre, d, "tout"),
       premiere: chiffrer(ordre.slice(0, m), d, "premiere"),
       seconde: chiffrer(ordre.slice(m), d, "seconde"),
@@ -196,6 +216,23 @@ function tranche(d: Dataset, de: number, a: number): Dataset {
   ligne("regardée", a);
   ligne("JUGÉE", b);
 
+  /*
+    La FORCE DU REBOND (idée du trader, 11.12.2026) : après le remplissage, jusqu'où
+    le prix repart dans le sens du trade, quelle que soit la sortie. Une zone où
+    le prix rebondit brutalement est plus sûre qu'une zone où il hésite. Mesuré
+    à 15 et 60 minutes, en ticks et en part du range médian d'une journée, avec
+    la part des trades qui atteignent la distance du TP1 en 15 minutes ou moins.
+  */
+  const rebond = forceRebond(tout, plein.ordre, spec.tickSize, pair.offset ?? 1);
+  if (rebond.n) {
+    const jour = rangeMedian(tout, spec.tickSize);
+    const pc = (x: number) => `${Math.round((100 * x) / jour)} % du jour`;
+    console.log(
+      `\nRebond (médiane de ${rebond.n} trades) : ${rebond.m15.toFixed(0)} ticks en 15 min (${pc(rebond.m15)}), ${rebond.m60.toFixed(0)} en 60 min (${pc(rebond.m60)}) · ` +
+        `TP1 (${pair.pick.tp1} ticks) atteint en 15 min : ${rebond.rapides(pair.pick.tp1)}/${rebond.n}`
+    );
+  }
+
   console.log(`\nBalayage : la ligne déplacée de −${BANDE} à +${BANDE} ticks (1 tick = ${spec.tickSize})\n`);
   console.log("  écart │     prix │ trades │  $/mois │ dont JUGÉE │ gagnants");
   console.log("  ──────┼──────────┼────────┼─────────┼────────────┼─────────");
@@ -231,20 +268,81 @@ function tranche(d: Dataset, de: number, a: number): Dataset {
   console.log(`Optimum robuste : ${meilleur.centre.toFixed(5)} (${meilleur.ecart >= 0 ? "+" : ""}${meilleur.ecart} ticks), ${meilleur.moyenne.toFixed(0)} $/mois en moyenne sur ses 5 ticks`);
 
   /*
-    Le verdict. Trois conditions, et il faut les trois : du volume, un gain sur
-    la moitié jugée, et une bande qui tient. Chacune écarte un accident
-    différent — trop peu de trades, une ligne ajustée au passé regardé, un tick
-    chanceux.
+    Le verdict, selon la méthode du trader (doc, §3, « La méthode de l'outil »,
+    11.12.2026). Sur une fenêtre de douze mois au plus (DEPUIS), ce sont ses
+    règles : au moins 5 trades, la ligne gagne sur la période, la bande tient
+    (60 % des positions à ±BANDE gagnantes), et AU MOINS 70 % DE GAGNANTS.
+    Pas de moitié jugée : sur douze mois une ligne a 5 à 20 trades, et en
+    exiger 8 sur une moitié écarte tout.
+
+    Sur une période plus longue, l'ancien verdict : du volume et un gain sur la
+    moitié jugée, une bande qui tient, et les 70 % en plus.
   */
+  const douzeMois = !!DEPUIS && tout.to - tout.from <= 400 * 864e5;
+  const part = total.n ? (100 * total.gagnants) / total.n : 0;
   const raisons: string[] = [];
-  if (b.n < 8) raisons.push(`seulement ${b.n} trades sur la moitié jugée : rien à conclure`);
-  if (b.mois <= 0) raisons.push(`perd sur la moitié jugée (${b.mois.toFixed(0)} $/mois)`);
-  if (positifsJuges < bande.length * 0.6) raisons.push(`ne tient pas sur la bande : ${positifsJuges}/${bande.length} positions gagnantes sur la moitié jugée`);
+  if (douzeMois) {
+    if (total.n < 5) raisons.push(`seulement ${total.n} trades sur la période : rien à conclure`);
+    if (total.mois <= 0) raisons.push(`perd sur la période (${total.mois.toFixed(0)} $/mois)`);
+    if (positifs < bande.length * 0.6) raisons.push(`ne tient pas sur la bande : ${positifs}/${bande.length} positions gagnantes`);
+  } else {
+    if (b.n < 8) raisons.push(`seulement ${b.n} trades sur la moitié jugée : rien à conclure`);
+    if (b.mois <= 0) raisons.push(`perd sur la moitié jugée (${b.mois.toFixed(0)} $/mois)`);
+    if (positifsJuges < bande.length * 0.6) raisons.push(`ne tient pas sur la bande : ${positifsJuges}/${bande.length} positions gagnantes sur la moitié jugée`);
+  }
   if (moyenneBande <= 0) raisons.push(`la bande entière perd (${moyenneBande.toFixed(0)} $/mois) : le prix exact fait tout`);
+  if (part < MIN_GAGNANTS) raisons.push(`${part.toFixed(0)} % de gagnants, sous les ${MIN_GAGNANTS} % de la règle`);
 
   console.log(
     raisons.length
       ? `\n✗ SKIP — ${raisons.join(" ; ")}.`
-      : `\n✓ À GARDER — ${b.mois.toFixed(0)} $/mois sur la moitié jugée, ${positifsJuges}/${bande.length} positions de la bande gagnantes. Prix conseillé : ${meilleur.centre.toFixed(5)}.`
-  );
+      : `\n✓ ZONE VALIDE — ${douzeMois ? `${total.mois.toFixed(0)} $/mois, ${part.toFixed(0)} % de gagnants, ${positifs}` : `${b.mois.toFixed(0)} $/mois sur la moitié jugée, ${positifsJuges}`}/${bande.length} positions de la bande gagnantes. Prix à tracer : ${meilleur.centre.toFixed(5)}.`
+  );  // Pour `methode-marche.ts` : le verdict en une ligne lisible par programme.
+  console.log(`JSON ${JSON.stringify({ niveau: NIVEAU, valide: !raisons.length, prix: meilleur.centre, n: total.n, part, mois: total.mois, dd: total.dd, bande: `${positifs}/${bande.length}`, lots, raisons })}`);
+
 })();
+
+/** 10 % (PART_BANDE) du range médian d'une journée (jour UTC), en ticks, 3 au moins. */
+function bandeVolatilite(d: Dataset, tick: number, part: number): number {
+  return Math.max(3, Math.round(part * rangeMedian(d, tick)));
+}
+
+/** Le range médian d'une journée (jour UTC), en ticks. */
+function rangeMedian(d: Dataset, tick: number): number {
+  const jours = new Map<string, [number, number]>();
+  for (let i = 0; i < d.n; i++) {
+    const j = new Date(d.t[i]).toISOString().slice(0, 10);
+    const r = jours.get(j);
+    if (!r) jours.set(j, [d.h[i], d.l[i]]);
+    else { if (d.h[i] > r[0]) r[0] = d.h[i]; if (d.l[i] < r[1]) r[1] = d.l[i]; }
+  }
+  const ranges = [...jours.values()].map(([h, l]) => (h - l) / tick).sort((a, b) => a - b);
+  return ranges[Math.floor(ranges.length / 2)];
+}
+
+/**
+ * Après chaque remplissage (trade = [minute, ticks, fin, mfe, mae, give, zone,
+ * sens, …]), le meilleur mouvement dans le sens du trade à 15 et 60 minutes,
+ * depuis l'entrée (la zone ± offset tick), en ticks. Médianes.
+ */
+function forceRebond(d: Dataset, trades: number[][], tick: number, offset: number) {
+  const a15: number[] = [];
+  const a60: number[] = [];
+  const t15: number[] = [];
+  for (const x of trades) {
+    const t0 = x[0] * 60000;
+    const dir = x[7];
+    const entree = x[6] + dir * offset * tick;
+    let lo = 0, hi = d.n;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (d.t[m] < t0) lo = m + 1; else hi = m; }
+    let b15 = 0, b60 = 0;
+    for (let i = lo; i < d.n && d.t[i] < t0 + 60 * 60000; i++) {
+      const v = dir === 1 ? (d.h[i] - entree) / tick : (entree - d.l[i]) / tick;
+      if (v > b60) b60 = v;
+      if (d.t[i] < t0 + 15 * 60000 && v > b15) b15 = v;
+    }
+    a15.push(b15); a60.push(b60); t15.push(b15);
+  }
+  const med = (v: number[]) => { const s = [...v].sort((p, q) => p - q); return s.length ? s[Math.floor(s.length / 2)] : 0; };
+  return { n: trades.length, m15: med(a15), m60: med(a60), rapides: (tp1: number) => t15.filter((v) => v >= tp1).length };
+}

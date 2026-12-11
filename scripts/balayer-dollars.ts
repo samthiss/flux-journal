@@ -37,9 +37,9 @@ import { getHighImpactBetween } from "@/lib/economicCalendar";
 import { CONTRACTS, newsCurrencies } from "@/lib/contracts";
 import { LOTS_BASE, LOTS_PAR_PAIRE } from "@/lib/planSize";
 import { fmtPrice } from "@/lib/databento/format";
-import { PAIRS } from "./pairs-table";
+import { PAIRS, paire, fraisParDefaut } from "./pairs-table";
 
-const FRAIS: Record<string, number> = { "6A": 3.22, "6B": 3.22, "6E": 3.22, "6N": 3.22, "6C": 3.22, ZN: 1.52, ZS: 4.12, ZW: 4.12 };
+const FRAIS: Record<string, number> = { "6A": 3.22, "6S": 3.22, MES: 1.24, "6B": 3.22, "6E": 3.22, "6N": 3.22, "6C": 3.22, ZN: 1.52, ZS: 4.12, ZW: 4.12, ZC: 4.12 };
 
 const SYMBOL = (process.env.SYMBOL ?? "ZS").toUpperCase();
 const DE = Number(process.env.DE ?? 0);
@@ -49,10 +49,21 @@ const DEPUIS = process.env.DEPUIS ?? "";
 /** Le pas de la grille, en ticks. */
 const PAS = Number(process.env.PAS ?? 10);
 /** En dessous de ce nombre de trades, le prix n'est pas noté. */
-const MIN_TRADES = Number(process.env.MIN_TRADES ?? 8);
+/**
+ * En dessous de ce nombre de trades, le prix n'est pas noté. 5 sur une fenêtre
+ * de douze mois (DEPUIS), la méthode du trader ; 8 sur plus long.
+ */
+const MIN_TRADES = Number(process.env.MIN_TRADES ?? (process.env.DEPUIS ? 5 : 8));
+/**
+ * Le minimum de gagnants d'un prix, en % : la règle des 70 % du trader
+ * (11.12.2026), appliquée dès le balayage. Sans elle, l'outil retient des zones
+ * qui gagnent sur deux gros trades et que le test de ligne écarte ensuite.
+ * MIN_GAGNANTS=0 pour ne regarder que les dollars.
+ */
+const MIN_GAGNANTS = Number(process.env.MIN_GAGNANTS ?? 70);
 
 if (!(DE > 0) || !(A > DE)) {
-  console.error(`Il faut une plage.\n\n  SYMBOL=ZS DE=1150 A=1340 npx tsx scripts/balayer-dollars.ts\n\nOptions : SRC, DEPUIS, PAS (10 ticks), MIN_TRADES (8).`);
+  console.error(`Il faut une plage.\n\n  SYMBOL=ZS DE=1150 A=1340 npx tsx scripts/balayer-dollars.ts\n\nOptions : SRC, DEPUIS, PAS (10 ticks), MIN_TRADES (8, ou 5 avec DEPUIS), MIN_GAGNANTS (70 %).`);
   process.exit(1);
 }
 
@@ -66,11 +77,12 @@ function tranche(d: Dataset, de: number, a: number): Dataset {
 }
 
 (async () => {
-  const pair = PAIRS[SYMBOL];
+  const pair = paire(SYMBOL);
   const spec = CONTRACTS[SYMBOL];
   if (!pair || !spec) throw new Error(`paire inconnue : ${SYMBOL}`);
-  const lots = LOTS_PAR_PAIRE[SYMBOL] ?? LOTS_BASE;
-  const frais = FRAIS[SYMBOL] * 2 * lots;
+  /* Les lots au plus (LOTS, ceux du tableau des marchés), réduits pour que le SL ne risque pas plus de 500 $. */
+  const lots = Math.max(1, Math.min(Number(process.env.LOTS ?? 0) || (LOTS_PAR_PAIRE[SYMBOL] ?? LOTS_BASE), Math.floor(500 / (pair.pick.sl * spec.tickValue))));
+  const frais = (FRAIS[SYMBOL] ?? fraisParDefaut(SYMBOL)) * 2 * lots;
   const brut = bars(SYMBOL, SRC || pair.source);
   const d = DEPUIS ? tranche(brut, Date.parse(`${DEPUIS}T00:00:00Z`), brut.to) : brut;
   const dev = newsCurrencies(SYMBOL);
@@ -82,7 +94,11 @@ function tranche(d: Dataset, de: number, a: number): Dataset {
     rules: { ...DEFAULT_RULES, hours: [2, 14], excludeHours: pair.excludeHours, blackout: { before: 10, after: 10, all: true }, minApproach: 15 },
     flatBeforeNews: false, ddLimit: 2000, ddMode: "eod", objective: "pnl", maxLossPerTrade: 500, fill: { through: 1 },
   };
-  const grid: Grid = {
+  /* Un seul lot (tableau des marchés : SI, ZN, ZT, ZF, TN) : il ne se coupe pas en deux, une seule sortie au TP1. */
+  const grid: Grid = lots === 1 ? {
+    offsets: [pair.offset ?? 1], sls: [pair.pick.sl], tp1s: [pair.pick.tp1], tp2s: [], acts: [], dists: [],
+    kinds: ["fixed"], singleExit: true, newsModes: ["all"],
+  } : {
     offsets: [pair.offset ?? 1], sls: [pair.pick.sl], tp1s: [pair.pick.tp1],
     tp2s: pair.pick.tp2 ? [pair.pick.tp2] : [], acts: [], dists: [],
     kinds: ["tp1trail"], newsModes: ["all"],
@@ -126,11 +142,11 @@ function tranche(d: Dataset, de: number, a: number): Dataset {
   console.log("  ──────────┼────────┼──────────┼─────────┼────────────┼");
   for (const x of points)
     console.log(
-      `  ${fmtPrice(x.prix, SYMBOL, spec.tickSize).padStart(9)} │ ${String(x.n).padStart(6)} │ ${(x.n ? `${Math.round(x.part)}` : "—").padStart(7)} % │ ${x.mois.toFixed(0).padStart(7)} │ ${x.moisJuge.toFixed(0).padStart(10)} │${dejaLa(x.prix) ? " ← à toi" : x.n >= MIN_TRADES && x.mois > 0 && x.moisJuge > 0 ? " ·" : ""}`
+      `  ${fmtPrice(x.prix, SYMBOL, spec.tickSize).padStart(9)} │ ${String(x.n).padStart(6)} │ ${(x.n ? `${Math.round(x.part)}` : "—").padStart(7)} % │ ${x.mois.toFixed(0).padStart(7)} │ ${x.moisJuge.toFixed(0).padStart(10)} │${dejaLa(x.prix) ? " ← à toi" : x.n >= MIN_TRADES && x.part >= MIN_GAGNANTS && x.mois > 0 && x.moisJuge > 0 ? " ·" : ""}`
     );
 
   /* Un prix « bon » : assez de trades, et rentable sur l'ensemble ET sur la seconde moitié. */
-  const bon = (x: (typeof points)[number]) => x.n >= MIN_TRADES && x.mois > 0 && x.moisJuge > 0;
+  const bon = (x: (typeof points)[number]) => x.n >= MIN_TRADES && x.part >= MIN_GAGNANTS && x.mois > 0 && x.moisJuge > 0;
   const paliers: { de: number; a: number; mois: number; n: number; trades: number }[] = [];
   let i = 0;
   while (i < points.length) {
@@ -165,6 +181,8 @@ function tranche(d: Dataset, de: number, a: number): Dataset {
       );
     }
   }
+  // Pour `methode-marche.ts` : les zones en une ligne lisible par programme.
+  console.log(`JSON ${JSON.stringify([...paliers].sort((a, b) => b.mois - a.mois).map((z) => ({ de: z.de, a: z.a, milieu: Math.round((z.de + z.a) / 2 / spec.tickSize) * spec.tickSize, largeur: z.n, mois: z.mois, trades: z.trades })))}`);
   console.log(`
 ${points.length} prix essayés : le meilleur de ${points.length} gagne par construction, d'où les
 deux garde-fous — un PALIER de prix voisins tous rentables, et la rentabilité

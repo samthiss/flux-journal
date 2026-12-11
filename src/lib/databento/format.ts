@@ -4,7 +4,7 @@
  * 1.5/32), the grains in eighths of a cent (1229'4 = 1229.50), everything
  * else in decimals to its tick, with a comma.
  */
-export const IN_32NDS = new Set(["ZN", "ZB", "ZF", "ZT", "UB"]);
+export const IN_32NDS = new Set(["ZN", "ZB", "ZF", "ZT", "TN", "UB"]);
 /** The grains, quoted in cents and eighths of a cent: 1229'4 is 1229.50. */
 export const IN_8THS = new Set(["ZS", "ZW", "ZC"]);
 

@@ -36,7 +36,7 @@ import { CONTRACTS, newsCurrencies } from "@/lib/contracts";
 import { LOTS_BASE, LOTS_PAR_PAIRE } from "@/lib/planSize";
 import { PAIRS } from "./pairs-table";
 
-const FRAIS: Record<string, number> = { "6A": 3.22, "6B": 3.22, "6E": 3.22, "6N": 3.22, "6C": 3.22, ZN: 1.52, ZS: 4.12, ZW: 4.12 };
+const FRAIS: Record<string, number> = { "6A": 3.22, "6S": 3.22, MES: 1.24, "6B": 3.22, "6E": 3.22, "6N": 3.22, "6C": 3.22, ZN: 1.52, ZS: 4.12, ZW: 4.12 };
 
 /** Le suffixe des téléchargements : `6E` + ceci = le dossier de la paire. */
 const SRC = process.env.SRC ?? "-ohlcv-1m-2023-11-01";
