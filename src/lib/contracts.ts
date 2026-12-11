@@ -3,7 +3,20 @@
  *
  * CME and Eurex specifications at the time of writing, for one contract. The
  * tick size is what a price moves by; the value is what that move is worth.
- * FGBL is in euros — the only one here that is not in dollars.
+ *
+ * LES CONTRATS EUREX SONT EN EUROS, et rien dans ce fichier ne le dit au
+ * moteur : il multiplie des ticks par `tickValue` et appelle le résultat des
+ * dollars. Sur un contrat Eurex, tout chiffre de risque et de résultat est donc
+ * sous-estimé du taux EUR/USD — environ 8 % à 1,08. C'est supportable pour
+ * comparer des niveaux entre eux sur la même paire, et faux dès qu'on compare
+ * un contrat Eurex à un contrat CME ou qu'on vérifie la règle des 500 $ par
+ * trade. À convertir avant d'en tirer une décision de taille.
+ *
+ * ET LEURS TICKS N'ONT PAS ÉTÉ VÉRIFIÉS CONTRE LA SOURCE. Ce sont les
+ * spécifications publiques d'Eurex, pas des valeurs lues dans le schéma
+ * `definition` de Databento comme on pourrait le faire. Avant de se fier à une
+ * mesure sur l'un d'eux, confirmer son `min_price_increment` — un tick faux ne
+ * se voit pas dans un résultat, il le décale silencieusement.
  */
 export type ContractSpec = { tickSize: number; tickValue: number };
 
@@ -40,7 +53,22 @@ export const CONTRACTS: Record<string, ContractSpec> = {
   ZL: { tickSize: 0.01, tickValue: 6 },
   ZB: { tickSize: 1 / 32, tickValue: 31.25 },
   ZN: { tickSize: 1 / 64, tickValue: 15.625 },
+  // The rest of the Treasury curve, same tick value as ZN. ZT's tick is half
+  // the size but quoted on a note twice as short, so a tick is worth the same.
+  ZT: { tickSize: 1 / 128, tickValue: 15.625 },
+  ZF: { tickSize: 1 / 64, tickValue: 15.625 },
+  TN: { tickSize: 1 / 64, tickValue: 15.625 },
+  // Eurex — in EUROS, see the header. Tick values unverified against the
+  // source; confirm min_price_increment before trusting a measurement.
+  FGBS: { tickSize: 0.005, tickValue: 5 },
+  FGBM: { tickSize: 0.01, tickValue: 10 },
   FGBL: { tickSize: 0.01, tickValue: 10 },
+  FGBX: { tickSize: 0.02, tickValue: 20 },
+  FBTP: { tickSize: 0.01, tickValue: 10 },
+  FOAT: { tickSize: 0.01, tickValue: 10 },
+  FESX: { tickSize: 1, tickValue: 10 },
+  FDAX: { tickSize: 1, tickValue: 25 },
+  FDXM: { tickSize: 1, tickValue: 5 },
 };
 
 /** Dollars per tick, for the symbols that have a spec. */
