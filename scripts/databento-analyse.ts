@@ -171,7 +171,23 @@ const PAIRS: Record<string, { source: string; levels: number[]; excludeHours: nu
   // half its touches fall outside the plan's hours and a 63 % bounce rate is
   // arithmetically break-even against TP1 30 on one lot and a 25-tick stop on
   // two. It is in the plan on the trader's call, with that measured.
-  "6E": { source: "GLBX-20261113-ULHBVEC84B/6e_front_1m.csv", levels: [1.0872, 1.097, 1.1202, 1.13015, 1.1398, 1.1505, 1.1597, 1.16595, 1.1683, 1.1757], excludeHours: [], tp1s: FX_TP1, pick: { sl: 25, tp1: 30, tp2: 80 } },
+  //
+  // CUT TO THREE LINES (2026-12-11), on four years the lines were not drawn on.
+  // The ten above were judged one by one on 2022-01 → 2025-11, a stretch the
+  // trader never looked at while drawing (scripts/essai-ligne.ts, COUPE=2025-11-13
+  // INVERSE=1, on 6E-ohlcv-1m-2022-01-01). The book made −131 $/month there and
+  // +1,068 in 2026: 2026 was the only winning year since 2022, and 2025 lost
+  // −123 a month on 9 trades a month, so the lines were touched and failed.
+  // Kept: 1.13015 → 1.1303 and 1.1757 → 1.1759 (win on that stretch and on
+  // 19 to 21 of the 21 prices within ±10 ticks), and 1.08175, from the
+  // trader's chart of 11.12, on trial — it wins (+42 $/month, 44 trades) but
+  // only 13 of 21 neighbours do. 1.0872 missed by one neighbour (12/21).
+  //
+  // Runner parked at the entry, as ZW, and TP2 120: +168 $/month before the
+  // plan year against +124 trailed, +364 against +326 in it — small, but on
+  // both sides. 2022 → today: +211 $/month, 97 trades, 60 %, drawdown 213,
+  // against +149 and a drawdown of 8,002 for the ten lines.
+  "6E": { source: "GLBX-20261113-ULHBVEC84B/6e_front_1m.csv", levels: [1.08175, 1.1303, 1.1759], excludeHours: [], tp1s: FX_TP1, pick: { sl: 25, tp1: 30, tp2: 120, trail: 120 } },
   // 6J dropped (2026-11-26). It made 150 a month, 4 % of the book, for 481 of
   // drawdown — on its own more than half the portfolio's 790, which falls to
   // 465 without it. 45 a trade against the book's 106, and the only pair that

@@ -39,7 +39,7 @@ import { LOTS_BASE, LOTS_PAR_PAIRE } from "@/lib/planSize";
 import { fmtPrice } from "@/lib/databento/format";
 import { PAIRS } from "./pairs-table";
 
-const FRAIS: Record<string, number> = { "6B": 3.22, "6E": 3.22, "6N": 3.22, "6C": 3.22, ZN: 1.52, ZS: 4.12, ZW: 4.12 };
+const FRAIS: Record<string, number> = { "6A": 3.22, "6B": 3.22, "6E": 3.22, "6N": 3.22, "6C": 3.22, ZN: 1.52, ZS: 4.12, ZW: 4.12 };
 
 const SYMBOL = (process.env.SYMBOL ?? "ZS").toUpperCase();
 const DE = Number(process.env.DE ?? 0);
