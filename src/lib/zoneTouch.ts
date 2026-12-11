@@ -45,6 +45,7 @@ const YAHOO: Record<string, string> = {
   "6J": "6J=F",
   "6N": "6N=F",
   "6C": "6C=F",
+  "6A": "6A=F",
   ZN: "ZN=F",
   ZS: "ZS=F",
   ZW: "ZW=F",

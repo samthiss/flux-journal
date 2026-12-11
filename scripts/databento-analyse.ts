@@ -15,6 +15,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { bars } from "@/lib/databento/load";
+import type { Dataset } from "@/lib/databento/parse";
 import { analyse, DEFAULT_RULES, sessionDay, type Grid, type Settings } from "@/lib/databento/engine";
 import { getHighImpactBetween } from "@/lib/economicCalendar";
 import { CONTRACTS, newsCurrencies } from "@/lib/contracts";
@@ -101,7 +102,13 @@ const GRAIN_TP1 = [5, 10, 15, 20, 30, 40];
  * when TP1 fills and STAYS there, which is the rule ZW measured best on
  * (09.12.2026) — the trail cost 53 $/month there for nothing.
  */
-const PAIRS: Record<string, { source: string; levels: number[]; excludeHours: number[]; tp1s: number[]; pick?: { sl: number; tp1: number; tp2?: number; trail?: number }; offset?: number }> = {
+/**
+ * `window` cuts a longer download to the plan's year. The book adds the pairs
+ * up in time, so a pair measured on five years next to six measured on one
+ * would not be the same account. 6A is the first pair whose only file is
+ * longer than the year (2026-12-11).
+ */
+const PAIRS: Record<string, { source: string; levels: number[]; excludeHours: number[]; tp1s: number[]; pick?: { sl: number; tp1: number; tp2?: number; trail?: number }; offset?: number; window?: [string, string] }> = {
   // Set by the trader: 6B only in London's session, 2h–8h — after it, the
   // American session runs the pound through its levels and only 5-tick
   // targets held. On the morning alone a 25-tick stop and a TP1 of 20 make
@@ -201,6 +208,19 @@ const PAIRS: Record<string, { source: string; levels: number[]; excludeHours: nu
   // Added 2026-11-14: levels where the year turned, the ones broken or
   // untouched since May left out. Set for the win rate: TP1 20 wins four
   // trades in five, where 30 wins a little less for 30 a month more.
+  // 6A added 2026-12-11. Twelve lines from the trader's chart, judged on
+  // 2022-01 → 2025-11, the years he did not look at (essai-ligne, COUPE=2025-11-13
+  // INVERSE=1, on 6A-ohlcv-1m-2022-01-01). Two hold: 0.6675 → 0.66725 (+24 $/month
+  // on 54 trades, 21 of 21 neighbours winning) and 0.68375 → 0.6836 (+18 on 21,
+  // 15/21). 0.7127 looked best measured from 2023-11 (+32, 21/21) and loses
+  // −19 once 2022 is in: it only ever won in 2026. 0.66025 is the plain trap,
+  // 6 trades at 100 % on the last year and −936 over three.
+  // The two together, 2022 → today: +51 $/month, 85 trades, drawdown 191. Small,
+  // and taken for what it is: one trade a month more, on a pair of its own.
+  // SL 25 / TP1 30 / TP2 80 trailed, the FX standard: the grid's best cells
+  // disagree with each other (SL 40/TP1 25, SL 30/TP1 40), which is noise.
+  // No hour excluded: not measured, 85 trades are too few to cut by hour.
+  "6A": { source: "6A-ohlcv-1m-2022-01-01", window: ["2025-11-13", "2026-11-12"], levels: [0.66725, 0.6836], excludeHours: [], tp1s: FX_TP1, pick: { sl: 25, tp1: 30, tp2: 80 } },
   "6C": { source: "GLBX-20261114-XT3UQKQJN8", levels: [0.70165, 0.7078, 0.70965, 0.71235, 0.71705, 0.7196, 0.7269, 0.72975], excludeHours: [], tp1s: FX_TP1, pick: { sl: 25, tp1: 20, tp2: 55 } },
   // Added 2026-11-14: the 10-year note, calm (5–10 ticks an hour) and tied to
   // none of the other pairs. Levels where the year turned, the three losing
@@ -255,7 +275,7 @@ const PAIRS: Record<string, { source: string; levels: number[]; excludeHours: nu
 const ACCOUNT: AccountRules = {
   tiers: null, dailyStop: 500, ddLimit: 2000, ddMode: "eod", pairs: 5, safety: 30, maxContracts: 5, maxLossPerTrade: 500,
   // The round trip on one contract, by market.
-  fees: { perSide: false, bySymbol: { "6B": 3.22, "6E": 3.22, "6J": 3.22, "6N": 3.22, "6C": 3.22, ZN: 1.52, ZS: 4.12, ZW: 4.12 } },
+  fees: { perSide: false, bySymbol: { "6A": 3.22, "6B": 3.22, "6E": 3.22, "6J": 3.22, "6N": 3.22, "6C": 3.22, ZN: 1.52, ZS: 4.12, ZW: 4.12 } },
 };
 
 /**
@@ -303,7 +323,8 @@ const ALTERNATIVES = 3;
       .filter(([s]) => s === symbol)
       .flatMap(([, v]) => (v ?? "").split(",").map(Number).filter((x) => x > 0));
     if (remplace.length) pair.levels = [...remplace].sort((a, b) => a - b);
-    const d = bars(symbol, pair.source);
+    const brut = bars(symbol, pair.source);
+    const d = pair.window ? fenetre(brut, Date.parse(`${pair.window[0]}T00:00:00Z`), Date.parse(`${pair.window[1]}T23:59:00Z`)) : brut;
     const spec = CONTRACTS[symbol];
     const currencies = newsCurrencies(symbol);
     const events = await getHighImpactBetween(new Date(d.from - 864e5), new Date(d.to + 864e5), currencies);
@@ -536,4 +557,13 @@ function carnet(file: string) {
       `  pire journée ${pire.toFixed(0)} $${marque(-pire, jourMax)}` +
       (depasses ? `, ${depasses} journée${depasses > 1 ? "s" : ""} sous la limite du jour` : "")
   );
+}
+
+/** A slice of bars, from one instant to another. */
+function fenetre(d: Dataset, de: number, a: number): Dataset {
+  let i0 = 0;
+  let i1 = d.n - 1;
+  while (i0 < d.n && d.t[i0] < de) i0++;
+  while (i1 > 0 && d.t[i1] > a) i1--;
+  return { ...d, t: d.t.slice(i0, i1 + 1), o: d.o.slice(i0, i1 + 1), h: d.h.slice(i0, i1 + 1), l: d.l.slice(i0, i1 + 1), c: d.c.slice(i0, i1 + 1), n: Math.max(0, i1 - i0 + 1), from: d.t[i0], to: d.t[i1] };
 }

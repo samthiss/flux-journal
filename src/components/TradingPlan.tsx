@@ -294,7 +294,7 @@ export default function TradingPlan({
    * est une source d'erreur gratuite. Une paire absente de la liste passe à
    * la fin plutôt que de disparaître.
    */
-  const ORDRE_VOLFIX = ["ZS", "ZW", "6E", "6B", "6N", "6J", "6C", "ZN"];
+  const ORDRE_VOLFIX = ["ZS", "ZW", "6E", "6B", "6N", "6J", "6C", "6A", "ZN"];
   const pairs = useMemo(() => {
     const rang = (s: string) => {
       const i = ORDRE_VOLFIX.indexOf(s);

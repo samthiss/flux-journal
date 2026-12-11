@@ -97,6 +97,7 @@ vérifier ce qui précède, ou ce que les fenêtres d'ordres imposent déjà.
 | 6E | **1,08175** (à l'essai) · **1,1303** · **1,1759** | 25 | 30, puis stop **posé à l'entrée** | **120** | 2h–14h | 312 $ |
 | 6N | **0,54915** · **0,55355** · 0,55965 · 0,56495 · 0,5700 · 0,57165 · 0,57795 · 0,5930 · 0,59885 | 25 | 20 | 130 | 3h–7h, 9h–14h | 250 $ |
 | 6C | **0,70165** · 0,7078 · 0,70965 · 0,71235 · 0,71705 · 0,7196 · 0,7269 · 0,72975 | 25 | 20 | 55 | 2h–14h | 250 $ |
+| 6A | **0,66725** · **0,6836** | 25 | 30 | 80 | 2h–14h | 250 $ |
 | ZN | 104'065 · 104'245 · 105'275 · 106'15 · 107'14 · 108'01 · 108'265 · 109'315 · 111'14 · 112'025 | 12 | 5 | 30 | 2h–14h | 375 $ |
 | ZS | 1154,25 · 1199,00 · 1229,50 · **1239,75** · 1294,75 · 1329,75 | 12 | 10 | 45 | 8h–14h seulement | 300 $ |
 | ZW | 505,25 · 575,00 · 606,50 · 634,50 · 680,25 · 710,50 | 15 | **5** | **80** | 2h–8h, 9h–14h | 375 $ |
@@ -143,7 +144,7 @@ Une règle automatique ne sait pas reproduire ce tri (voir §7, 21.11 : réglée
 
 ## 4. Les chiffres (état au 26.11.2026, 7 paires)
 
-> **11.12.2026 : 6E réduite à 3 lignes** (voir §5). Seule sa ligne du tableau ci-dessous est à jour ; le carnet recalculé ce jour fait **3 953 $/mois** net, drawdown EOD 789 $, 287 trades. Les autres chiffres de cette section datent du 26.11.
+> **11.12.2026 : 6E réduite à 3 lignes** (voir §5). Seule sa ligne du tableau ci-dessous est à jour ; 6A ajoutée le même jour avec 2 lignes. Le carnet recalculé fait **3 978 $/mois** net, drawdown EOD 827 $, 291 trades, 8 paires. Les autres chiffres de cette section datent du 26.11.
 
 Le backtest porte sur un an de données Databento, de novembre 2025 à novembre 2026. Il est compté **de façon prudente** : un ordre n'est considéré comme rempli que si le prix le dépasse d'au moins 1 tick.
 
@@ -205,7 +206,13 @@ On ne refait pas ces tests sans raison nouvelle.
   - **Réglage** (`scripts/essai-reglages.ts`, 486 combinaisons, classées sur la pire des deux périodes). Sur les 10 anciennes lignes, **aucun réglage n'est positif sur 2022-2025** : aucun SL ni TP ne sauve des lignes qui ne tiennent pas. Sur les 3 gardées, 466/486 gagnent des deux côtés. SL 25 et TP1 30 restent ; le runner **posé à l'entrée** (comme ZW) avec TP2 120 fait +168 $/mois avant l'année du plan contre +124 en trail, +364 contre +326 pendant. Petit, mais des deux côtés.
   - **Résultat sur 2022 → aujourd'hui** : **+211 $/mois, 97 trades (≈ 1,6 par mois), 60 % gagnants, drawdown 213 $**, contre +149 $/mois et 8 002 $ de drawdown pour les 10 lignes. Sur l'année du plan seule : 21 trades, 328 $/mois net, contre 1 221 avant. **Le chiffre de 1 221 ne valait que pour 2026.** Choix du trader : la qualité, pas le volume.
   - Réserve : ces 3 lignes ont été choisies parmi 17. Même jugées sur des années non regardées, l'une d'elles peut avoir passé par chance.
-- **6A mesurée, pas ajoutée** (11.12, `6A-ohlcv-1m-2023-11-01`, réglage de 6C). Sur 12 lignes du graphique du trader, trois tiennent : **0,7125 · 0,7014 · 0,6671**, ≈ +113 $/mois ensemble (SL 25 / TP1 30 / TP2 80), 69 trades en 3 ans, drawdown 223. Les deux hautes ne se jugent que sur 2026, seule année où le prix y est monté. 0,66025 est le piège type : 6 trades à 100 % sur la dernière année, −936 $ et 2 131 de drawdown sur trois ans. Le prix est à 0,6528, à plus de 140 ticks sous la plus proche : en observation.
+- **6A ajoutée avec 2 lignes : 0,66725 · 0,6836** (11.12, données depuis le 01.01.2022 : `6A-ohlcv-1m-2022-01-01`). Douze lignes du graphique du trader, jugées comme 6E sur **janvier 2022 → novembre 2025**.
+  - **Gardées** : 0,6675 → **0,66725** (+24 $/mois sur 54 trades, 21/21 positions de la bande gagnantes, drawdown 110) et 0,68375 → **0,6836** (+18 sur 21 trades, 15/21).
+  - **Le piège évité** : mesurées depuis novembre 2023 seulement, 0,7127, 0,7017 et 0,6675 semblaient les trois bonnes (+113 $/mois ensemble). Avec 2022, période où le prix était entre 0,66 et 0,73, **0,7127 perd (−19)** et 0,7017 ne tient plus sur sa bande (9/21) : elles ne gagnaient qu'en 2026. 0,66025 : 6 trades à 100 % sur la dernière année, −2 144 $ sur la période jugée.
+  - **Retirées** : 0,7206 (−65), 0,7171 (−45), 0,7127, 0,7096, 0,7061 (−30), 0,7017, 0,69795 (−67), 0,69175 (bande perdante), 0,67265 (−27 sur 52 trades), 0,66025 (−46).
+  - **Réglage** : SL 25 / TP1 30 / TP2 80, trailing = TP1, le standard des devises. La grille (`scripts/essai-reglages.ts`) place ses meilleures cases à des endroits qui ne se ressemblent pas (SL 40/TP1 25, SL 30/TP1 40) : c'est du bruit, on garde le standard. Aucune heure exclue : 85 trades ne se découpent pas par heure.
+  - **Résultat sur 2022 → aujourd'hui** : **+51 $/mois, 85 trades (≈ 1,4 par mois), drawdown 191 $.** Petit, assumé : une paire de plus à un trade par mois, avec le reste du carnet. Sur l'année du plan : 6 trades, 81 $/mois brut ; carnet 3 978 $/mois, drawdown EOD 827.
+  - Le backtest limite 6A à l'année du plan (`window` dans `databento-analyse.ts`), pour que le carnet additionne la même année sur toutes les paires.
 
 - **6B 1,3045 retirée le 01.12**, à la demande du trader. Un seul trade dans
   l'année, le 21.11.25 — la première semaine des données — pour +300 $, et le

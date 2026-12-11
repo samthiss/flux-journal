@@ -69,6 +69,7 @@ const SYMBOLES: Record<string, string> = {
   "6B": "6B.v.0",
   "6N": "6N.v.0",
   "6C": "6C.v.0",
+  "6A": "6A.v.0",
   ZN: "ZN.v.0",
   ZS: "ZS.v.0",
   ZW: "ZW.v.0",

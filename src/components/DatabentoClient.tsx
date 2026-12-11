@@ -33,7 +33,7 @@ const DEFAULT_ACCOUNT: AccountRules = {
   split: { from: 30000, firm: 10 },
   // LMI's commission on one contract (2026-11-15): 3.22 on the currencies,
   // 4.12 on the grains, 1.52 on ZN — the round trip.
-  fees: { perSide: false, bySymbol: { "6B": 3.22, "6E": 3.22, "6J": 3.22, "6N": 3.22, "6C": 3.22, ZN: 1.52, ZS: 4.12, ZW: 4.12 } },
+  fees: { perSide: false, bySymbol: { "6A": 3.22, "6B": 3.22, "6E": 3.22, "6J": 3.22, "6N": 3.22, "6C": 3.22, ZN: 1.52, ZS: 4.12, ZW: 4.12 } },
 };
 const DD_MODE_TEXT = { eod: "suiveur fin de journée", intraday: "suiveur intraday" } as const;
 
