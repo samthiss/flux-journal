@@ -269,6 +269,8 @@ const ALTERNATIVES = 3;
       // Counted the careful way: an order is filled only once price trades a
       // tick past it, as from the back of the queue.
       fill: { through: 1 },
+      // REARM_SEANCE=0 : l'ancien comptage, l'armement d'une zone gardé d'une séance à l'autre.
+      rearmSeance: process.env.REARM_SEANCE !== "0",
     };
     const grid: Grid = {
       // One tick before the level, unless the pair is known to do better off

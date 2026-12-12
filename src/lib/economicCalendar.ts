@@ -202,7 +202,32 @@ function withUnit(value: number | null | undefined, unit: string | null | undefi
 
 const localDate = (d: Date) => `${d.getUTCFullYear()}-${two(d.getUTCMonth() + 1)}-${two(d.getUTCDate())}`;
 
+/**
+ * Les scripts de backtest lancent souvent plusieurs marchés à la fois, et la
+ * source refuse alors une partie des demandes (11.12.2026 : 29 refus sur 48
+ * calculs). CALENDRIER_CACHE=<dossier> garde chaque mois lu sur le disque,
+ * et une demande refusée est retentée trois fois. L'appli n'est pas concernée :
+ * sans la variable, rien ne change.
+ */
 async function readRange(from: Date, to: Date): Promise<EconomicEvent[] | null> {
+  const dossier = process.env.CALENDRIER_CACHE;
+  if (!dossier) return readRangeSource(from, to);
+  const { existsSync, mkdirSync, readFileSync, writeFileSync } = await import("node:fs");
+  const fichier = `${dossier}/${from.toISOString()}_${to.toISOString()}.json`.replace(/:/g, "-");
+  if (existsSync(fichier)) return JSON.parse(readFileSync(fichier, "utf8")) as EconomicEvent[];
+  for (let essai = 0; essai < 4; essai++) {
+    const r = await readRangeSource(from, to);
+    if (r) {
+      mkdirSync(dossier, { recursive: true });
+      writeFileSync(fichier, JSON.stringify(r));
+      return r;
+    }
+    await new Promise((ok) => setTimeout(ok, 3000 * (essai + 1) + Math.random() * 2000));
+  }
+  return null;
+}
+
+async function readRangeSource(from: Date, to: Date): Promise<EconomicEvent[] | null> {
   const url = `${RANGE_FEED}?from=${from.toISOString()}&to=${to.toISOString()}&countries=${COUNTRIES}`;
   try {
     const res = await fetch(url, {

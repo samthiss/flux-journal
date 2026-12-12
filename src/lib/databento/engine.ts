@@ -35,7 +35,14 @@ export type NewsMode = "all" | "window" | "day";
  * the close of that last minute. A touch that leaves the band before — broken
  * through, or gone without waiting — is not traded.
  */
-export type Confirm = { min: number; band: number };
+/**
+ * `rejet` (11.12.2026) : une autre confirmation, celle du rejet. Après la
+ * touche, la première minute qui CLÔTURE à `rejet` ticks ou plus de la zone,
+ * du côté d'où le prix venait, ouvre le trade au marché à cette clôture. Si le
+ * prix traverse la zone de `band` ticks avant, la touche n'est pas tradée.
+ * Avec `rejet`, `min` est le temps maximal d'attente, en minutes.
+ */
+export type Confirm = { min: number; band: number; rejet?: number };
 export type Config = { kind: ExitKind; offset: number; sl: number; tp1: number; tp2: number; act: number; dist: number; news?: NewsMode; confirm?: Confirm };
 export type NewsEvent = { at: number; currency: string; title: string };
 export type Grid = {
@@ -222,6 +229,17 @@ export type Settings = {
   vwapAmpli?: Float64Array | null;
   /** Le rebond exigé entre les deux contacts, en ticks. 0 = pas de confirmation. */
   rebond?: number | null;
+  /**
+   * L'état d'une zone repart à zéro à chaque séance (12.12.2026), comme dans
+   * l'appli (`zoneTouch`, une ligne par jour) et dans le plan du trader : une
+   * zone touchée hier est de nouveau jouable aujourd'hui, les 15 ticks
+   * d'approche depuis l'ouverture faisant le tri. Avant, le moteur gardait
+   * l'armement d'une séance à l'autre : sur ZN le 03.12.2026, une touche du
+   * 01.12 pendant une news bloquait encore la zone, faute de 30 ticks
+   * d'éloignement entre-temps, et le trade que l'appli aurait proposé
+   * manquait au backtest. `false` remet l'ancien comptage, pour comparer.
+   */
+  rearmSeance?: boolean;
 };
 
 export type Fill = { through: number; cancelOnMiss?: boolean };
@@ -304,7 +322,7 @@ export const NEWS_LABELS: Record<NewsMode, string> = {
 export const kindOf = (c: Partial<Config>): ExitKind => c.kind ?? "fixed";
 
 export const configKey = (c: Config) =>
-  `${c.kind}|${c.offset}|${c.sl}|${c.tp1}|${c.tp2}|${c.act}|${c.dist}|${c.news ?? "all"}${c.confirm ? `|c${c.confirm.min}/${c.confirm.band}` : ""}`;
+  `${c.kind}|${c.offset}|${c.sl}|${c.tp1}|${c.tp2}|${c.act}|${c.dist}|${c.news ?? "all"}${c.confirm ? `|c${c.confirm.min}/${c.confirm.band}${c.confirm.rejet ? `/r${c.confirm.rejet}` : ""}` : ""}`;
 
 // ---------------------------------------------------------------------------
 // Releases
@@ -382,7 +400,9 @@ export function findTouches(
    * L'armement n'est consommé qu'au contact qui compte vraiment, sinon le
    * rebond réarmerait la zone et la séquence ne pourrait jamais se terminer.
    */
-  rebondTicks = 0
+  rebondTicks = 0,
+  /** Repartir à zéro à chaque séance : voir `Settings.rearmSeance`. */
+  parSeance = false
 ): Touch[] {
   const out: Touch[] = [];
   const eps = tick * 1e-3;
@@ -400,9 +420,30 @@ export function findTouches(
   let premier = -1;
   let rebondu = false;
   const n = b.t.length;
+  let seance = -1;
   for (let i = 0; i < n; i++) {
     const lo = b.l[i];
     const hi = b.h[i];
+    if (parSeance) {
+      const s = sessionDay(b.t[i]);
+      if (s !== seance) {
+        seance = s;
+        /*
+          Nouvelle séance : la touche en cours se termine, et la zone est
+          armée du côté où le prix ouvre — au-dessus, elle attend un achat ;
+          en dessous, une vente. Une ouverture SUR la zone ne l'arme pas : il
+          faut d'abord en partir, comme le veut l'approche de 15 ticks.
+        */
+        if (open) {
+          open.end = i;
+          out.push(open);
+          open = null;
+        }
+        armed = b.o[i] > level ? 1 : b.o[i] < level ? -1 : 0;
+        premier = -1;
+        rebondu = false;
+      }
+    }
     const side: 0 | 1 | -1 = lo >= level + rearm - eps ? 1 : hi <= level - rearm + eps ? -1 : 0;
     if (side) {
       // Away again: the touch before, if any, is over.
@@ -464,7 +505,26 @@ export function simulate(
   let entry = touch.zone + d * cfg.offset * tick;
   let fill = -1;
   const confirmed = !!cfg.confirm;
-  if (cfg.confirm) {
+  if (cfg.confirm?.rejet) {
+    // Le rejet : la touche, puis une clôture assez loin du bon côté, avant toute cassure.
+    const lv = touch.zone;
+    const band = cfg.confirm.band * tick;
+    const loin = cfg.confirm.rejet * tick;
+    let touche = -1;
+    for (let i = touch.start; i < touch.end; i++) {
+      if (touche < 0) {
+        if (d === 1 ? b.l[i] <= lv + eps : b.h[i] >= lv - eps) touche = i;
+        else continue;
+      }
+      if (i - touche > cfg.confirm.min) break;
+      if (d === 1 ? b.l[i] < lv - band - eps : b.h[i] > lv + band + eps) break;
+      if (d === 1 ? b.c[i] >= lv + loin - eps : b.c[i] <= lv - loin + eps) {
+        fill = i;
+        entry = b.c[i];
+        break;
+      }
+    }
+  } else if (cfg.confirm) {
     // The first minute that reaches the level, then the minutes that must stay around it.
     const lv = touch.zone;
     const band = cfg.confirm.band * tick;
@@ -1160,7 +1220,7 @@ export async function analyse(
   const modes: NewsMode[] = lookup ? (grid.newsModes?.length ? grid.newsModes : ["all"]) : ["all"];
   const maxOffset = Math.max(...grid.offsets, 0);
   const touches = zones
-    .flatMap((z) => findTouches(b, z, tick, settings.rearm, maxOffset, settings.rebond ?? 0))
+    .flatMap((z) => findTouches(b, z, tick, settings.rearm, maxOffset, settings.rebond ?? 0, settings.rearmSeance ?? true))
     .sort((a, c) => a.start - c.start);
   const configs = configsOf(grid);
   const all: { cfg: Config; trades: Trade[]; s: ConfigStats }[] = [];

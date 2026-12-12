@@ -282,7 +282,7 @@ function tranche(d: Dataset, de: number, a: number): Dataset {
   const part = total.n ? (100 * total.gagnants) / total.n : 0;
   const raisons: string[] = [];
   if (douzeMois) {
-    if (total.n < 5) raisons.push(`seulement ${total.n} trades sur la période : rien à conclure`);
+    if (total.n < Number(process.env.MIN_TRADES ?? 5)) raisons.push(`seulement ${total.n} trades sur la période : rien à conclure`);
     if (total.mois <= 0) raisons.push(`perd sur la période (${total.mois.toFixed(0)} $/mois)`);
     if (positifs < bande.length * 0.6) raisons.push(`ne tient pas sur la bande : ${positifs}/${bande.length} positions gagnantes`);
   } else {

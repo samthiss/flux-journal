@@ -73,12 +73,14 @@ type Ligne = { niveau: number; valide: boolean; prix: number; n: number; part: n
   const fin = d.t[d.n - 1];
   const DEPUIS = process.env.DEPUIS ?? new Date(fin - 365 * 864e5).toISOString().slice(0, 10);
   const t0 = Date.parse(`${DEPUIS}T00:00:00Z`);
+  // JUSQUA : la méthode jouée sur une partie de l'année seulement (passé aux outils par l'environnement).
+  const t1 = process.env.JUSQUA ? Date.parse(`${process.env.JUSQUA}T23:59:00Z`) : Infinity;
 
   // Le range médian d'une journée, et la plage des prix, sur les 12 mois.
   const jours = new Map<string, [number, number]>();
   let lo = Infinity, hi = -Infinity;
   for (let i = 0; i < d.n; i++) {
-    if (d.t[i] < t0) continue;
+    if (d.t[i] < t0 || d.t[i] > t1) continue;
     if (d.l[i] < lo) lo = d.l[i];
     if (d.h[i] > hi) hi = d.h[i];
     const j = new Date(d.t[i]).toISOString().slice(0, 10);
@@ -91,7 +93,7 @@ type Ligne = { niveau: number; valide: boolean; prix: number; n: number; part: n
   const part = (p: number) => Math.max(1, Math.round(p * jour));
   const slMax = Math.floor(500 / spec.tickValue);
   const PAS = Math.max(1, Math.round(jour / 25));
-  const base = { SYMBOL, SRC, DEPUIS, LOTS, EXCLURE };
+  const base: Record<string, string | number> = { SYMBOL, SRC, DEPUIS, LOTS, EXCLURE };
   const log = (s: string) => console.log(s);
   log(`\n=== ${SYMBOL} · ${DEPUIS} → ${new Date(fin).toISOString().slice(0, 10)} · ${LOTS} lots au plus · range médian ${jour.toFixed(0)} ticks · plage ${lo} → ${hi} ===`);
 
@@ -149,7 +151,24 @@ type Ligne = { niveau: number; valide: boolean; prix: number; n: number; part: n
     ...base, VALIDES: 1, LEVELS: cand.map((z) => z.milieu).join(","),
     SLS: [...new Set(sls)].join(","), TP1S: [...new Set([0.08, 0.12, 0.16, 0.22, 0.3].map(part))].join(","), TP2S: part(0.8), TOP: 0,
   }) as Reglage[];
-  const reg = regs.find((r) => r.zones.length);
+  /*
+    CRITERE=r (11.12.2026, décidé avec le trader) : le réglage se juge en R,
+    le gain par mois divisé par la perte d'un stop, pour qu'un petit SL ne
+    gagne plus en prenant plus de lots. Les lots suivent un risque fixe par
+    trade (RISQUE, 250 $). Filtres : 70 % de gagnants, gagnant sur les deux
+    moitiés, la seconde au moins la moitié de la première, assez de trades
+    (MIN_TRADES_MARCHE, 15 sur un an). Le plus de R par mois, puis le plus
+    petit drawdown en R. Sans CRITERE : l'ancien choix, le plus de dollars.
+  */
+  const enR = process.env.CRITERE === "r";
+  const risque = (r: Reglage) => r.lots * r.sl * spec.tickValue;
+  const minN = Number(process.env.MIN_TRADES_MARCHE ?? 15);
+  const reg = enR
+    ? regs
+        .filter((r) => r.zones.length && r.lots >= 1 && r.win >= 0.7 && r.a > 0 && r.b > 0 && r.b >= 0.5 * r.a && r.n >= minN)
+        .sort((x, y) => y.all / risque(y) - x.all / risque(x) || x.dd / risque(x) - y.dd / risque(y))[0]
+    : regs.find((r) => r.zones.length);
+  if (reg && enR) { base.LOTS = reg.lots; log(`critère R : ${(reg.all / risque(reg)).toFixed(2)} R/mois, ${reg.lots} lots, risque ${risque(reg).toFixed(0)} $`); }
   if (!reg) { resultat.verdict = "aucun réglage ne rend une zone valide"; log(String(resultat.verdict)); ecrire(); return; }
   const pick = `${reg.sl},${reg.tp1},${reg.tp2},${reg.trail}`;
   log(`réglage : ${reg.k} · ${reg.zones.length} candidates valides · ${reg.all.toFixed(0)} $/mois`);

@@ -35,6 +35,8 @@ const SRC = process.env.SRC ?? "";
 const COUPE = process.env.COUPE ?? "";
 /** Le début de la mesure (AAAA-MM-JJ). La règle du trader : ses zones se jugent sur les 12 derniers mois. */
 const DEPUIS = process.env.DEPUIS ?? "";
+/** Les trades qu'il faut à une zone pour compter : 5 sur douze mois, moins sur une période plus courte (MIN_TRADES). */
+const MIN_TRADES_ZONE = Number(process.env.MIN_TRADES ?? 5);
 /** VALIDES=1 : juger chaque réglage sur les zones qu'il rend valides (méthode du trader, 11.12.2026). */
 const CHOISIR = process.env.CHOISIR === "1";
 const VALIDES = process.env.VALIDES === "1" || CHOISIR;
@@ -72,9 +74,16 @@ function tranche(d: Dataset, de: number, a: number): Dataset {
   const source = SRC || pair?.source;
   if (!levels?.length || !source) throw new Error(`${SYMBOL} n'est pas dans la table des paires : donner SRC et LEVELS`);
   const fraisLot = (FRAIS[SYMBOL] ?? fraisParDefaut(SYMBOL)) * 2;
-  const lotsPour = (sl: number) => Math.min(LOTS_MAX, Math.floor(500 / (sl * spec.tickValue)));
+  /*
+    Les lots d'un réglage : au plus LOTS, et autant que le risque par trade le
+    permet. RISQUE (500 par défaut, la règle du compte) ; à 250, deux stops font
+    les 500 $ du jour. Un lot reste permis tant que son stop tient sous 500.
+  */
+  const RISQUE = Number(process.env.RISQUE ?? 500);
+  const lotsPour = (sl: number) => Math.min(LOTS_MAX, Math.floor(RISQUE / (sl * spec.tickValue))) || (sl * spec.tickValue <= 500 ? 1 : 0);
   const brut = bars(SYMBOL, source);
-  const tout = DEPUIS ? tranche(brut, Date.parse(`${DEPUIS}T00:00:00Z`), brut.to) : brut;
+  // JUSQUA (AAAA-MM-JJ) arrête la période, comme dans les deux autres outils.
+  const tout = DEPUIS || process.env.JUSQUA ? tranche(brut, DEPUIS ? Date.parse(`${DEPUIS}T00:00:00Z`) : brut.from, process.env.JUSQUA ? Date.parse(`${process.env.JUSQUA}T23:59:00Z`) : brut.to) : brut;
   const dev = newsCurrencies(SYMBOL);
   const events = await getHighImpactBetween(new Date(tout.from - 864e5), new Date(tout.to + 864e5), dev);
   if (!events) throw new Error("calendrier illisible");
@@ -128,7 +137,7 @@ function tranche(d: Dataset, de: number, a: number): Dataset {
             const valides: { l: number; m: number }[] = [];
             for (const l of levels) {
               const x = await mesurer(tout, sl, tp1, tp2, trail, [l]);
-              if (x.n >= 5 && 100 * x.win >= MIN_GAGNANTS && x.m > 0) valides.push({ l, m: x.m });
+              if (x.n >= MIN_TRADES_ZONE && 100 * x.win >= MIN_GAGNANTS && x.m > 0) valides.push({ l, m: x.m });
             }
             zones = valides.map((v) => v.l);
             /*

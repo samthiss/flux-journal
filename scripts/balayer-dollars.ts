@@ -84,7 +84,8 @@ function tranche(d: Dataset, de: number, a: number): Dataset {
   const lots = Math.max(1, Math.min(Number(process.env.LOTS ?? 0) || (LOTS_PAR_PAIRE[SYMBOL] ?? LOTS_BASE), Math.floor(500 / (pair.pick.sl * spec.tickValue))));
   const frais = (FRAIS[SYMBOL] ?? fraisParDefaut(SYMBOL)) * 2 * lots;
   const brut = bars(SYMBOL, SRC || pair.source);
-  const d = DEPUIS ? tranche(brut, Date.parse(`${DEPUIS}T00:00:00Z`), brut.to) : brut;
+  // JUSQUA (AAAA-MM-JJ) arrête la période : la méthode jouée sur une moitié d'année, pour la juger sur l'autre.
+  const d = DEPUIS || process.env.JUSQUA ? tranche(brut, DEPUIS ? Date.parse(`${DEPUIS}T00:00:00Z`) : brut.from, process.env.JUSQUA ? Date.parse(`${process.env.JUSQUA}T23:59:00Z`) : brut.to) : brut;
   const dev = newsCurrencies(SYMBOL);
   const events = await getHighImpactBetween(new Date(d.from - 864e5), new Date(d.to + 864e5), dev);
   if (!events) throw new Error("calendrier illisible");
